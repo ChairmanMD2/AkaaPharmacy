@@ -23,6 +23,7 @@ export default function Deliveries() {
   const [code, setCode] = useState('');
   const [collected, setCollected] = useState('');
   const [proof, setProof] = useState<any | null>(null);
+  const [override, setOverride] = useState('');
   const openProof = async (j: any) => {
     const { data, error } = await supabase.from('delivery_jobs').select('proof_name,proof_signature,delivered_lat,delivered_lng,delivered_at,collected_amount').eq('id', j.id).single();
     if (error) return toast(errMsg(error), 'error');
@@ -41,9 +42,9 @@ export default function Deliveries() {
     toast(status === 'failed' ? 'Marked as failed.' : 'Status updated.'); setFail(null); setText(''); jobs.reload();
   };
   const confirm = async () => {
-    const { error } = await supabase.rpc('confirm_delivery', { p_job: deliver.id, p_code: code, p_recipient: text, p_collected: collected === '' ? null : Number(collected), p_photo: null });
+    const { error } = await supabase.rpc('confirm_delivery', { p_job: deliver.id, p_code: code, p_recipient: text, p_collected: collected === '' ? null : Number(collected), p_photo: null, p_override_reason: mine ? null : override.trim() || null });
     if (error) return toast(errMsg(error), 'error');
-    toast('Delivery confirmed.'); setDeliver(null); setCode(''); setText(''); setCollected(''); jobs.reload();
+    toast('Delivery confirmed.'); setDeliver(null); setCode(''); setText(''); setCollected(''); setOverride(''); jobs.reload();
   };
 
   const isActive = (s: string) => ['assigned', 'picked_up', 'in_transit'].includes(s);
@@ -72,7 +73,7 @@ export default function Deliveries() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   {j.status === 'assigned' && <Button size="sm" onClick={() => update(j, 'picked_up')}>Picked up</Button>}
                   {j.status !== 'in_transit' && <Button size="sm" onClick={() => update(j, 'in_transit')}>On the way</Button>}
-                  <Button size="sm" variant="primary" onClick={() => { setDeliver(j); setCollected(j.cod_amount > 0 ? String(j.cod_amount) : ''); }}>Delivered…</Button>
+                  {mine ? <Link to="/courier" className="inline-flex h-8 items-center rounded-lg bg-brand px-2.5 text-xs font-medium text-white">Confirm in the courier app</Link> : <Button size="sm" variant="primary" onClick={() => { setDeliver(j); setCollected(j.cod_amount > 0 ? String(j.cod_amount) : ''); }}>Delivered (office)…</Button>}
                   <Button size="sm" onClick={() => setFail(j)}>Failed…</Button>
                 </div>
               )}
@@ -96,6 +97,7 @@ export default function Deliveries() {
           <div className="grid gap-3">
             <Field label="Customer's 6-digit delivery code" hint={mine ? 'Ask the customer for the code they were given.' : 'Staff may confirm without the code; this is recorded.'}><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} autoFocus className="text-center text-lg tracking-widest" /></Field>
             <Field label="Received by (name) *"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field>
+            {!mine && <Field label="Reason for confirming without the rider's signature and location *" hint="Office override. Allowed only once the payment is confirmed; your name and this reason are recorded on the order."><Input value={override} onChange={(e) => setOverride(e.target.value)} placeholder="e.g. rider's phone died, customer confirmed by phone" /></Field>}
             {deliver.cod_amount > 0 && <Field label="Cash collected" hint={`Expected ${money(deliver.cod_amount)}. Any difference is flagged.`}><Input inputMode="decimal" value={collected} onChange={(e) => setCollected(e.target.value.replace(/[^\d.]/g, ''))} /></Field>}
           </div>
         </Modal>
