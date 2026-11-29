@@ -42,8 +42,8 @@ export default function Settings() {
     setPsStatus(null);
     try {
       const ok = await paystackConfigured();
-      setPsStatus(ok ? { ok: true, text: 'The Paystack secret key is installed on the server. You can switch Paystack on.' } : { ok: false, text: 'The secret key has not been added on the server yet. Add it (steps below), then check again.' });
-    } catch (e: any) { setPsStatus({ ok: false, text: e?.message || 'Could not reach the Paystack function.' }); }
+      setPsStatus(ok ? { ok: true, text: 'Paystack is connected. You can switch it on.' } : { ok: false, text: 'Paystack is not connected yet. Your technical support must finish the connection first.' });
+    } catch (e: any) { setPsStatus({ ok: false, text: e?.message || 'Could not check the connection right now.' }); }
   };
 
   const save = async () => {
@@ -61,7 +61,7 @@ export default function Settings() {
   const reset = async () => {
     if (pendingCount > 0 || (await db.outbox.count()) > 0) return toast('This device still has sales or entries waiting to upload. Sync first.', 'error');
     await db.drugs.clear(); await db.batches.clear();
-    toast('Local catalogue cleared. It will re-download on the next sync.', 'info');
+    toast('Stock cleared on this device. It will download again shortly.', 'info');
   };
 
   return (
@@ -88,15 +88,10 @@ export default function Settings() {
         </div>
       </Card>
       <Card className="mt-4 p-4 text-sm">
-        <h2 className="mb-1 font-semibold">Paystack payments</h2>
-        <p className="text-muted">Lets staff take card, bank-transfer and USSD payments at the till and on orders. The sale is only recorded as paid after the server has confirmed the money with Paystack.</p>
-        <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={vals.paystack_enabled === 'true'} onChange={(e) => setVals({ ...vals, paystack_enabled: String(e.target.checked) })} />Accept Paystack payments (remember to press <b>Save settings</b>)</label>
-        <div className="mt-3 flex flex-wrap items-center gap-2"><Button onClick={checkPaystack}>Check Paystack connection</Button>{psStatus && <span className={psStatus.ok ? 'text-ok' : 'text-bad'}>{psStatus.text}</span>}</div>
-        <ol className="mt-3 list-decimal space-y-1 pl-5 text-xs text-muted">
-          <li>In Supabase, open <b>Edge Functions → Secrets</b> and add a secret named <code>PAYSTACK_SECRET_KEY</code> with your Paystack secret key. Never paste this key into the app or into chat.</li>
-          <li>In your Paystack dashboard, set the webhook URL to <code className="break-all">{(import.meta.env.VITE_SUPABASE_URL as string) || 'your-project-url'}/functions/v1/paystack-webhook</code> (a backup confirmation path; payments are also confirmed directly with Paystack).</li>
-          <li>Press <b>Check Paystack connection</b>, tick the box above and save.</li>
-        </ol>
+        <h2 className="mb-1 font-semibold">Card and online payments (Paystack)</h2>
+        <p className="text-muted">Lets staff take card, bank-transfer and USSD payments at the till and on orders. A sale is only recorded as paid after the payment has been confirmed with Paystack.</p>
+        <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={vals.paystack_enabled === 'true'} onChange={(e) => setVals({ ...vals, paystack_enabled: String(e.target.checked) })} />Accept Paystack payments (then press <b>Save settings</b>)</label>
+        <div className="mt-3 flex flex-wrap items-center gap-2"><Button onClick={checkPaystack}>Check the connection</Button>{psStatus && <span className={psStatus.ok ? 'text-ok' : 'text-bad'}>{psStatus.text}</span>}</div>
       </Card>
       <Card className="mt-4 p-4 text-sm">
         <h2 className="mb-1 font-semibold">Silent receipt printing (counter PC)</h2>
@@ -110,8 +105,8 @@ export default function Settings() {
       </Card>
       <Card className="mt-4 p-4 text-sm">
         <h2 className="mb-1 font-semibold">This device</h2>
-        <p className="text-muted">Device code: <b className="text-fg">{device.data?.code ?? 'not set yet'}</b> (prefix of offline receipt numbers) · Catalogue downloaded: {device.data?.at ? new Date(device.data.at).toLocaleString() : 'never'}</p>
-        <Button className="mt-3" onClick={reset}>Clear local stock cache</Button>
+        <p className="text-muted">Device code: <b className="text-fg">{device.data?.code ?? 'not set yet'}</b> (starts the receipt numbers made without internet) · Stock last downloaded: {device.data?.at ? new Date(device.data.at).toLocaleString() : 'never'}</p>
+        <Button className="mt-3" onClick={reset}>Reload stock on this device</Button>
       </Card>
     </>
   );

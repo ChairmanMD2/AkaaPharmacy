@@ -138,15 +138,18 @@ function SignOff({ job, online, onClose, onDone }: { job: any; online: boolean; 
     if (!online) return toast('You need a connection to confirm a delivery. Try again when you have signal.', 'error');
     if (code.length !== 6) return toast('Enter the 6-digit code the customer received.', 'error');
     if (!name.trim()) return toast('Enter the name of the person who received it.', 'error');
+    if (!signed) return toast('The customer must sign before you can confirm the delivery.', 'error');
     setBusy(true);
     let pos: GeolocationPosition | null = null;
-    try { pos = await new Promise<GeolocationPosition>((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 8000, maximumAge: 20000 })); } catch { /* location is a bonus, not a requirement */ }
-    const { error } = await supabase.rpc('confirm_delivery', {
+    try { pos = await new Promise<GeolocationPosition>((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 })); } catch { /* handled below */ }
+    if (!pos) { setBusy(false); return toast('Your location is needed to confirm the delivery. Allow location for this app in the browser, then try again.', 'error'); }
+    const { data: res, error } = await supabase.rpc('confirm_delivery', {
       p_job: job.id, p_code: code, p_recipient: name.trim(), p_collected: cash === '' ? null : Number(cash), p_photo: null,
-      p_signature: pad.current?.toDataURL() ?? null, p_lat: pos?.coords.latitude ?? null, p_lng: pos?.coords.longitude ?? null,
+      p_signature: pad.current?.toDataURL() ?? null, p_lat: pos.coords.latitude, p_lng: pos.coords.longitude,
     });
     setBusy(false);
     if (error) return toast(errMsg(error), 'error');
+    if (res && res.ok === false) return toast(res.error || 'The delivery could not be confirmed.', 'error');
     toast('Delivery confirmed. Well done!');
     onDone();
   };
@@ -154,12 +157,12 @@ function SignOff({ job, online, onClose, onDone }: { job: any; online: boolean; 
   return (
     <Modal title="Customer sign-off" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}><CheckCircle2 size={16} />Confirm delivered</Button></>}>
       <div className="grid gap-3">
-        <p className="text-sm text-muted">Deliver to <b className="text-fg">{job.recipient_name}</b>. Ask the customer for the 6-digit code they were sent, then let them sign.</p>
+        <p className="text-sm text-muted">Deliver to <b className="text-fg">{job.recipient_name}</b>. Ask the customer for the 6-digit code they were sent, then let them sign. The signature and your location are both required.</p>
         <Field label="Customer's 6-digit code *"><Input inputMode="numeric" maxLength={6} autoFocus className="text-center text-xl tracking-[0.4em]" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></Field>
         <Field label="Received by (name) *"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
         {Number(job.cod_amount) > 0 && <Field label="Cash collected" hint={`Expected ${money(job.cod_amount)}. A difference is flagged for the office.`}><Input inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value.replace(/[^\d.]/g, ''))} /></Field>}
         {/* not wrapped in <Field>: a <label> would turn the lift of the finger into a click on "Clear signature" */}
-        <div><p className="mb-1 text-sm font-medium">{signed ? 'Signature' : 'Signature (recommended)'}</p><SignaturePad ref={pad} onChange={(empty) => setSigned(!empty)} /></div>
+        <div><p className="mb-1 text-sm font-medium">Customer signature *</p><SignaturePad ref={pad} onChange={(empty) => setSigned(!empty)} /></div>
         {!online && <p className="rounded-md bg-warnsoft p-2 text-xs text-warn">You are offline. Confirming a delivery needs a connection so the code can be checked.</p>}
       </div>
     </Modal>
