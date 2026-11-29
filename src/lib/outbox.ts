@@ -1,6 +1,7 @@
 import { db, type OpType, type OutboxOp } from './db';
 import { errMsg, isNetworkError, supabase } from './supabase';
 import { isOnline, markOffline } from './connectivity';
+import { isPausedError } from './maintenance';
 import { uid } from './format';
 
 /**
@@ -71,6 +72,7 @@ export async function pushOutbox(): Promise<{ sent: number; failed: number; offl
       await db.outbox.delete(op.id);
       sent++;
     } catch (e) {
+      if (isPausedError(e)) return { sent, failed, offline: true };      // paused by the administrator: keep waiting
       if (isNetworkError(e)) { markOffline(); return { sent, failed, offline: true }; }
       await db.outbox.update(op.id, { status: 'error', error: errMsg(e), attempts: op.attempts + 1 });
       failed++;

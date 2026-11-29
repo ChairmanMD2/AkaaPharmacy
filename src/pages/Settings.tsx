@@ -50,6 +50,7 @@ export default function Settings() {
     setBusy(true);
     const rows: { key: string; value: any }[] = KEYS.map((k) => ({ key: k.key, value: k.number ? Number(vals[k.key] || 0) : (vals[k.key] ?? '') }));
     rows.push({ key: 'paystack_enabled', value: vals.paystack_enabled === 'true' });
+    rows.push({ key: 'require_receipt_ref', value: vals.require_receipt_ref !== 'false' });
     rows.push({ key: 'discount_policy', value: Object.fromEntries(Object.entries(pol).map(([r, p]) => [r, { allowed: p.allowed, max_pct: Math.min(100, Math.max(0, Number(p.max_pct) || 0)) }])) });
     const { error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'key' });
     setBusy(false);
@@ -75,6 +76,11 @@ export default function Settings() {
           <div className="mt-4 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>Save settings</Button></div>
         </Card>
       )}
+      <Card className="mt-4 p-4 text-sm">
+        <h2 className="mb-1 font-semibold">Receipt numbers at the till</h2>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={vals.require_receipt_ref !== 'false'} onChange={(e) => setVals({ ...vals, require_receipt_ref: String(e.target.checked) })} />The attendant must enter the receipt number before a sale can be completed and printed</label>
+        <p className="mt-1 text-xs text-muted">The number is printed on the receipt, searchable under Sales, and a number used twice is flagged for your review. Remember to press <b>Save settings</b>.</p>
+      </Card>
       <Card className="mt-4 p-4 text-sm">
         <h2 className="mb-1 font-semibold">Discount permissions</h2>
         <p className="text-muted">Choose who may give discounts at the till and the most they may give on one invoice (as a percentage of the invoice before discounts). Administrators are not limited. The till blocks anything above the limit, and the server flags any sale that still goes over it for your review. Remember to press <b>Save settings</b>.</p>

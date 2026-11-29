@@ -1,5 +1,6 @@
 import { db, getMeta, setMeta } from './db';
 import { fetchAll, isNetworkError, errMsg, supabase } from './supabase';
+import { isPausedError, refreshPause } from './maintenance';
 import type { Batch, Drug, PendingSale } from './types';
 import { setCurrency, todayISO, uid } from './format';
 import { singleFlight } from './singleFlight';
@@ -66,6 +67,7 @@ export async function pushSales(): Promise<{ pushed: number; failed: number; off
       branch_id: s.branch_id,
       sold_at: s.sold_at,
       discount: s.discount,
+      receipt_ref: s.receipt_ref ?? null,
       services: (s.services ?? []).map((v) => ({ service_id: v.service_id ?? null, description: v.description, quantity: v.quantity, unit_price: v.unit_price, discount: v.discount ?? 0 })),
       notes: [s.notes, s.customer_name ? `Customer: ${s.customer_name}` : ''].filter(Boolean).join(' | ') || null,
       items: s.items.map((i) => ({ drug_id: i.drug_id, quantity: i.quantity, unit_price: i.unit_price, discount: i.discount ?? 0 })),
@@ -73,6 +75,11 @@ export async function pushSales(): Promise<{ pushed: number; failed: number; off
     };
     const { data, error } = await supabase.rpc('process_offline_sale', { p_sale: payload });
     if (error) {
+      if (isPausedError(error)) {            // the administrator paused the system: keep the sale safe on this device and try again later
+        await db.pending_sales.update(s.id, { status: 'pending' });
+        void refreshPause();
+        return { pushed, failed, offline: true };
+      }
       if (isNetworkError(error)) {
         markOffline();
         await db.pending_sales.update(s.id, { status: 'pending' });
@@ -178,6 +185,7 @@ export interface NewSaleInput {
   branch_id: string;
   cashier_name: string;
   cashier_id?: string;
+  receipt_ref?: string;
   customer_name?: string;
   notes?: string;
   items: PendingSale['items'];
@@ -219,6 +227,7 @@ export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
       created_at: new Date().toISOString(),
       cashier_name: input.cashier_name,
       cashier_id: input.cashier_id,
+      receipt_ref: input.receipt_ref,
       customer_name: input.customer_name,
       notes: input.notes,
       items: input.items,

@@ -56,13 +56,13 @@ export default function Sales() {
   // sales made on this device that have not reached the server yet appear at the top, marked "waiting"
   const serverIds = new Set((sales.data ?? []).map((s: any) => s.id));
   const local = waiting.filter((w) => !serverIds.has(w.id)).map((w) => ({
-    id: w.id, receipt_no: w.receipt_no ?? w.local_ref, local_ref: w.local_ref, sold_at: w.sold_at, cashier: w.cashier_name, total: w.total,
+    id: w.id, receipt_no: w.receipt_no ?? w.local_ref, local_ref: w.local_ref, receipt_ref: w.receipt_ref, sold_at: w.sold_at, cashier: w.cashier_name, total: w.total,
     status: 'completed', needs_review: false, waiting: true, local: w,
   }));
   const list = [...(tab === 'review' ? [] : local), ...(sales.data ?? [])].filter((s: any) => {
     if (tab === 'review' && !(s.needs_review && s.status === 'completed')) return false;
     const t = q.trim().toLowerCase();
-    return !t || s.receipt_no.toLowerCase().includes(t) || (s.local_ref ?? '').toLowerCase().includes(t) || String(s.cashier).toLowerCase().includes(t);
+    return !t || s.receipt_no.toLowerCase().includes(t) || (s.receipt_ref ?? '').toLowerCase().includes(t) || (s.local_ref ?? '').toLowerCase().includes(t) || String(s.cashier).toLowerCase().includes(t);
   });
   const reviewCount = (sales.data ?? []).filter((s: any) => s.needs_review && s.status === 'completed').length;
 
@@ -72,12 +72,12 @@ export default function Sales() {
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'all', label: 'All sales' }, { id: 'review', label: 'Needs review', count: reviewCount }, { id: 'payments', label: 'Payments to verify', count: pending.data?.length }]} />
       {tab !== 'payments' ? (
         <Card>
-          <div className="border-b border-line p-3"><SearchInput value={q} onChange={setQ} placeholder="Search receipt number or cashier…" /></div>
+          <div className="border-b border-line p-3"><SearchInput value={q} onChange={setQ} placeholder="Search receipt number, book number or cashier…" /></div>
           {sales.loading && !sales.data && !local.length ? <Spinner /> : sales.error && !local.length ? <ErrorBox message={sales.error} onRetry={sales.reload} /> : !list.length ? <Empty title="No sales to show" /> : (
             <Table head={['Receipt', 'Time', 'Cashier', 'Total', 'Status', '']}>
               {list.map((s: any) => (
                 <tr key={s.id} className="cursor-pointer hover:bg-surface2" onClick={() => (s.waiting ? setLocalOpen(s.local) : setOpen(s))}>
-                  <Td className="font-medium tnum">{s.receipt_no}{s.channel === 'online' && <span className="ml-1 text-xs text-muted">(order)</span>}</Td>
+                  <Td className="font-medium tnum">{s.receipt_ref ? <>{s.receipt_ref}<span className="block text-[11px] font-normal text-muted">{s.receipt_no}</span></> : s.receipt_no}{s.channel === 'online' && <span className="ml-1 text-xs text-muted">(order)</span>}</Td>
                   <Td className="text-muted">{fmtDateTime(s.sold_at)}</Td><Td>{s.cashier}</Td><Td className="tnum font-medium">{money(s.total)}</Td>
                   <Td><div className="flex gap-1">{s.waiting ? <Badge tone="warn">Waiting to sync</Badge> : s.status === 'voided' ? <Badge tone="bad">Voided</Badge> : <Badge tone="ok">Completed</Badge>}{s.needs_review && s.status === 'completed' && <Badge tone="warn">Review</Badge>}</div></Td>
                   <Td className="text-right text-xs text-brand">{s.waiting ? 'Receipt' : 'Details'}</Td>
@@ -179,7 +179,7 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
       )}
       {reprint && detail.data && (
         <ReceiptModal title={`Receipt ${sale.receipt_no}${sale.status === 'voided' ? ' (VOIDED)' : ''}`} onClose={() => setReprint(false)} sale={{
-          id: sale.id, local_ref: sale.local_ref ?? '', receipt_no: sale.receipt_no, branch_id: sale.branch_id, sold_at: sale.sold_at, created_at: sale.sold_at,
+          id: sale.id, local_ref: sale.local_ref ?? '', receipt_no: sale.receipt_no, receipt_ref: sale.receipt_ref ?? undefined, branch_id: sale.branch_id, sold_at: sale.sold_at, created_at: sale.sold_at,
           cashier_name: sale.cashier, items: detail.data.sale_items.map((i: any) => ({ drug_id: i.drug_id ?? '', name: i.drugs?.name ?? 'Item', quantity: i.quantity, unit_price: Number(i.unit_price), discount: Number(i.discount) || 0 })),
           services: (detail.data.sale_services ?? []).map((v: any) => ({ description: v.description, quantity: v.quantity, unit_price: Number(v.unit_price), discount: Number(v.discount) || 0 })),
           line_discount: Number(sale.line_discount) || 0,

@@ -1,11 +1,13 @@
 import { useState } from 'react';
-import { Copy, KeyRound, Mail, Pencil, UserPlus } from 'lucide-react';
+import { Ban, CheckCircle2, Copy, KeyRound, LogOut, Mail, Pencil, Trash2, UserPlus } from 'lucide-react';
 import { callAdmin, errMsg, supabase } from '../lib/supabase';
 import { useAsync } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { ROLE_LABEL, type Role } from '../lib/types';
 import { Badge, Button, Card, Confirm, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Table, Td } from '../components/ui';
 import { useToast } from '../components/toast';
+import { PasswordConfirm } from '../components/PasswordConfirm';
+import { fmtDateTime } from '../lib/format';
 
 const ASSIGNABLE = (Object.keys(ROLE_LABEL) as Role[]).filter((r) => r !== 'customer');
 
@@ -15,12 +17,15 @@ export default function Users() {
   const [edit, setEdit] = useState<any | null>(null);
   const [adding, setAdding] = useState(false);
   const [resetFor, setResetFor] = useState<any | null>(null);
+  const [suspendFor, setSuspendFor] = useState<any | null>(null);
+  const [deleteFor, setDeleteFor] = useState<any | null>(null);
   const [secret, setSecret] = useState<{ email: string; password: string; created: boolean; role?: Role } | null>(null);
 
   const users = useAsync(async () => {
-    const [p, b] = await Promise.all([supabase.from('profiles').select('*').order('created_at'), supabase.from('branches').select('id,name,code').order('name')]);
+    const [p, b, o] = await Promise.all([supabase.from('profiles').select('*').order('created_at'), supabase.from('branches').select('id,name,code').order('name'), supabase.rpc('admin_user_overview')]);
     if (p.error) throw p.error;
-    return { users: p.data as any[], branches: (b.data ?? []) as any[] };
+    const ov = new Map(((o.data ?? []) as any[]).map((x) => [x.user_id as string, x]));
+    return { users: (p.data as any[]).map((u) => ({ ...u, last_sign_in_at: ov.get(u.id)?.last_sign_in_at ?? null, banned: !!ov.get(u.id)?.banned_until })), branches: (b.data ?? []) as any[] };
   }, [], { cacheKey: 'users.list' });
   const pendingCount = users.data?.users.filter((u) => !u.is_active).length ?? 0;
 
@@ -44,6 +49,25 @@ export default function Users() {
     setSecret({ email: data.email, password: data.temp_password, created: false, role: resetFor?.role });
   };
 
+  const setSuspended = async (u: any, suspended: boolean) => {
+    const { error } = await callAdmin({ action: 'set_suspended', user_id: u.id, suspended });
+    if (error) return toast(error, 'error');
+    toast(suspended ? `${u.full_name || u.email} is suspended and has been signed out everywhere.` : `${u.full_name || u.email} can sign in again.`);
+    setSuspendFor(null); users.reload();
+  };
+  const signOutUser = async (u: any) => {
+    const { error } = await callAdmin({ action: 'sign_out_user', user_id: u.id });
+    if (error) return toast(error, 'error');
+    toast(`${u.full_name || u.email} was signed out on every device.`);
+  };
+  const doDelete = async (password: string): Promise<string | null> => {
+    const { data, error } = await callAdmin<{ deleted?: boolean; archived?: boolean }>({ action: 'delete_user', user_id: deleteFor.id, password });
+    if (error) return error;
+    toast(data?.archived ? 'This person has sales, deliveries or stock entries on record, which must be kept. The account was closed instead: it cannot sign in any more, and the records stay.' : 'Account deleted.');
+    users.reload();
+    return null;
+  };
+
   const emailReset = async (u: any) => {
     if (!u.email) return toast('This user has no email on file.', 'error');
     const m = await sendReset(u.email);
@@ -57,17 +81,24 @@ export default function Users() {
       {pendingCount > 0 && <Card className="mb-4 p-3 text-sm"><Badge tone="warn">{pendingCount} waiting for activation</Badge> <span className="text-muted">These accounts exist but cannot sign in to anything until you activate them (Edit).</span></Card>}
       <Card>
         {users.loading && !users.data ? <Spinner /> : users.error ? <ErrorBox message={users.error} onRetry={users.reload} /> : (
-          <Table head={['Name', 'Email', 'Role', 'Branch', 'Status', '']}>
+          <Table head={['Name', 'Email', 'Role', 'Branch', 'Last sign-in', 'Status', '']}>
             {users.data!.users.map((u) => (
               <tr key={u.id}>
                 <Td className="font-medium">{u.full_name || <span className="text-muted">(no name yet)</span>}{u.id === profile?.id && <span className="ml-1 text-xs text-muted">you</span>}<div className="text-xs font-normal text-muted">{u.phone ?? ''}</div></Td>
                 <Td className="text-muted">{u.email ?? '—'}</Td>
                 <Td>{ROLE_LABEL[u.role as Role]}</Td><Td className="text-muted">{users.data!.branches.find((b) => b.id === u.branch_id)?.name ?? '—'}</Td>
-                <Td><Badge tone={u.is_active ? 'ok' : 'warn'}>{u.is_active ? 'Active' : 'Inactive'}</Badge></Td>
+                <Td className="text-xs text-muted">{u.last_sign_in_at ? fmtDateTime(u.last_sign_in_at) : 'never'}</Td>
+                <Td><Badge tone={u.is_active ? 'ok' : u.banned ? 'bad' : 'warn'}>{u.is_active ? 'Active' : u.banned ? 'Suspended' : 'Waiting for activation'}</Badge></Td>
                 <Td><div className="flex justify-end gap-1">
                   <Button size="sm" title="Give a temporary password" onClick={() => setResetFor(u)}><KeyRound size={14} /></Button>
                   <Button size="sm" title="Email a reset link" onClick={() => emailReset(u)}><Mail size={14} /></Button>
                   <Button size="sm" onClick={() => setEdit(u)}><Pencil size={14} />Edit</Button>
+                  {u.id !== profile?.id && <>
+                    <Button size="sm" title="Sign out on every device" onClick={() => signOutUser(u)}><LogOut size={14} /></Button>
+                    {u.is_active ? <Button size="sm" title="Suspend: block this account" onClick={() => setSuspendFor(u)}><Ban size={14} /></Button>
+                      : <Button size="sm" title="Reactivate this account" onClick={() => setSuspended(u, false)}><CheckCircle2 size={14} /></Button>}
+                    <Button size="sm" variant="danger" title="Delete this account" onClick={() => setDeleteFor(u)}><Trash2 size={14} /></Button>
+                  </>}
                 </div></Td>
               </tr>
             ))}
@@ -80,6 +111,10 @@ export default function Users() {
       {adding && <AddUser branches={users.data?.branches ?? []} onClose={() => setAdding(false)} onCreate={create} />}
       {resetFor && <Confirm title="Give a temporary password?" confirmLabel="Generate password" onClose={() => setResetFor(null)} onConfirm={tempPassword}
         message={`This replaces the current password for ${resetFor.full_name || resetFor.email}. They must choose a new private password the next time they sign in.`} />}
+      {suspendFor && <Confirm title="Suspend this account?" confirmLabel="Suspend" danger onClose={() => setSuspendFor(null)} onConfirm={() => setSuspended(suspendFor, true)}
+        message={`${suspendFor.full_name || suspendFor.email} is signed out on every device straight away and cannot sign in until you reactivate the account. Their records are kept.`} />}
+      {deleteFor && <PasswordConfirm title="Delete this account?" danger confirmLabel="Delete account" typeToConfirm={deleteFor.email ?? undefined} onClose={() => setDeleteFor(null)} onConfirm={doDelete}
+        message={`This removes ${deleteFor.full_name || deleteFor.email} for good. If they already have sales, deliveries or stock entries on record, those records must stay, so the account is closed (cannot sign in) instead of erased.`} />}
       {secret && <SecretDialog {...secret} onClose={() => setSecret(null)} />}
     </>
   );

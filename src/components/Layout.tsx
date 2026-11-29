@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3, CloudOff, Cloud, Command, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
   Settings as Cog, ShoppingCart, Sun, Truck, Users, Wallet, ClipboardList, X, AlertTriangle, KeyRound, Coins, PackagePlus,
-  MapPinned,
+  MapPinned, ServerCog, PauseCircle,
 } from 'lucide-react';
 import { PasswordForm } from './PasswordForm';
 import { useAuth } from '../lib/auth';
@@ -12,6 +12,7 @@ import { can, type Feature } from '../lib/permissions';
 import { ROLE_LABEL } from '../lib/types';
 import { db } from '../lib/db';
 import { startRealtime } from '../lib/realtime';
+import { usePaused } from '../lib/maintenance';
 import { getSyncState, retrySale, setSyncBranch, subscribeSync, syncAll } from '../lib/sync';
 import { discardOp, retryOp } from '../lib/outbox';
 import { useOnline } from '../lib/hooks';
@@ -34,6 +35,7 @@ const NAV: NavDef[] = [
   { to: '/expenses', label: 'Expenses', icon: Wallet, feature: 'expenses' },
   { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports' },
   { to: '/users', label: 'Users', icon: Users, feature: 'users' },
+  { to: '/system', label: 'System', icon: ServerCog, feature: 'system' },
   { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings' },
 ];
 
@@ -171,6 +173,7 @@ export default function Layout() {
   const [dark, setDark] = useState(document.documentElement.classList.contains('dark'));
   const loc = useLocation();
   const online = useOnline();
+  const paused = usePaused();
 
   const nav = NAV.filter((n) => can(profile?.role, n.feature));
   const title = nav.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)))?.label ?? 'AkaaPharmacy';
@@ -260,6 +263,13 @@ export default function Layout() {
         {(offlineMode || !online) && (
           <div className="no-print bg-warnsoft px-4 py-1.5 text-center text-xs font-medium text-warn">
             {offlineMode ? 'Offline mode: signed in with the last known account. Sales are saved on this device and sync later.' : 'You are offline. Pages show the last saved data. Sales, expenses, wish-list entries and stock receipts you enter are saved on this device and upload by themselves when the connection returns.'}
+          </div>
+        )}
+        {paused.on && (
+          <div className="no-print flex items-center justify-center gap-2 bg-badsoft px-4 py-1.5 text-center text-xs font-medium text-bad">
+            <PauseCircle size={14} />{profile?.role === 'admin'
+              ? `The system is paused: only administrators can use it.${paused.message ? ` (${paused.message})` : ''} Resume it under System.`
+              : `The system is paused for maintenance.${paused.message ? ` ${paused.message}` : ''} You can keep selling: sales are saved on this device and upload by themselves when it resumes.`}
           </div>
         )}
         <main className="flex-1 overflow-y-auto p-3 sm:p-5"><div key={loc.pathname} className="route-enter mx-auto max-w-7xl"><Outlet /></div></main>

@@ -24,6 +24,7 @@ const Users = lazy(() => import('./pages/Users'));
 const Settings = lazy(() => import('./pages/Settings'));
 const Tracking = lazy(() => import('./pages/Tracking'));
 const Courier = lazy(() => import('./pages/Courier'));
+const System = lazy(() => import('./pages/System'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
@@ -69,6 +70,7 @@ function Gate() {
           <Route path="expenses" element={<Guard feature="expenses"><Expenses /></Guard>} />
           <Route path="reports" element={<Guard feature="reports"><Reports /></Guard>} />
           <Route path="users" element={<Guard feature="users"><Users /></Guard>} />
+          <Route path="system" element={<Guard feature="system"><System /></Guard>} />
           <Route path="settings" element={<Guard feature="settings"><Settings /></Guard>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
