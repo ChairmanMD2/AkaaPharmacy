@@ -143,12 +143,13 @@ function SignOff({ job, online, onClose, onDone }: { job: any; online: boolean; 
     let pos: GeolocationPosition | null = null;
     try { pos = await new Promise<GeolocationPosition>((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 })); } catch { /* handled below */ }
     if (!pos) { setBusy(false); return toast('Your location is needed to confirm the delivery. Allow location for this app in the browser, then try again.', 'error'); }
-    const { error } = await supabase.rpc('confirm_delivery', {
+    const { data: res, error } = await supabase.rpc('confirm_delivery', {
       p_job: job.id, p_code: code, p_recipient: name.trim(), p_collected: cash === '' ? null : Number(cash), p_photo: null,
       p_signature: pad.current?.toDataURL() ?? null, p_lat: pos.coords.latitude, p_lng: pos.coords.longitude,
     });
     setBusy(false);
     if (error) return toast(errMsg(error), 'error');
+    if (res && res.ok === false) return toast(res.error || 'The delivery could not be confirmed.', 'error');
     toast('Delivery confirmed. Well done!');
     onDone();
   };

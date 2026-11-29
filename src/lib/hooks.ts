@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isOnline, markOffline, onReconnect, subscribeConnectivity } from './connectivity';
 import { getCache, putCache } from './cache';
-import { isNetworkError } from './supabase';
+import { friendly, isNetworkError } from './supabase';
 import { onDataChange } from './realtime';
 
 /** True when the server is actually reachable (not just "connected to Wi-Fi"). */
@@ -54,7 +54,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], opts: AsyncOp
         if (isNetworkError(e)) {
           markOffline();
           setError(dataRef.current == null ? 'No connection and nothing saved for this page yet. It will load by itself when you are back online.' : null);
-        } else setError(e?.message || String(e));
+        } else setError(friendly(e?.message || String(e), e?.code));
       }
     } finally {
       if (my === tick.current) setLoading(false);

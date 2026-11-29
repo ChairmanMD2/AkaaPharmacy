@@ -35,7 +35,9 @@ export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xx
 
 export function downloadCSV(filename: string, rows: (string | number | null | undefined)[][]) {
   const esc = (v: unknown) => {
-    const s = String(v ?? '');
+    let s = String(v ?? '');
+    // a text cell that starts with = + - @ (or a tab/return) can run as a formula when opened in Excel: make it plain text
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?$/.test(s)) s = "'" + s;
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const blob = new Blob(['﻿' + rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });

@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { friendly, supabase } from './supabase';
 
 /**
  * Paystack is handled entirely by server functions (the secret key never reaches the browser):
@@ -11,9 +11,9 @@ async function call<T>(name: string, body: Record<string, unknown>): Promise<T> 
   if (error) {
     let msg = error.message;
     try { const j = await (error as any).context?.json?.(); if (j?.error) msg = j.error; } catch { /* keep generic */ }
-    throw new Error(msg);
+    throw new Error(friendly(msg));
   }
-  if ((data as any)?.error) throw new Error((data as any).error);
+  if ((data as any)?.error) throw new Error(friendly((data as any).error));
   return data as T;
 }
 

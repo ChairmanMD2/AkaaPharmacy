@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ExternalLink, Loader2 } from 'lucide-react';
 import { initPaystack, verifyPaystack } from '../lib/paystack';
 import { money } from '../lib/format';
+import { friendly } from '../lib/supabase';
 import { Button, Field, Input, Modal } from './ui';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -40,7 +41,7 @@ export function PaystackModal({ amount, purpose, orderId, onSuccess, onClose }: 
       void poll(r.reference);
     } catch (e: any) {
       try { popup.current?.close(); } catch { /* ignore */ }
-      setPhase('failed'); setMsg(e?.message || 'Could not start the payment.');
+      setPhase('failed'); setMsg(friendly(e?.message || 'Could not start the payment.'));
     }
   };
 

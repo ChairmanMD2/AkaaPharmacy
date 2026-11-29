@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from './supabase';
+import { friendly, isNetworkError, supabase } from './supabase';
 import type { Profile } from './types';
 import { clearCache, setCacheScope } from './cache';
 
@@ -70,9 +70,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { alive = false; sub.subscription.unsubscribe(); };
   }, [loadProfile]);
 
+  // Sign-in goes through a server-side gate that counts wrong passwords (5 per email, 30 per network address, 15-minute lock).
   const signIn = useCallback(async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    return error ? (error.message === 'Failed to fetch' ? 'No internet connection. Sign in once while online.' : error.message) : null;
+    try {
+      const { data, error } = await supabase.functions.invoke('auth-gate', { body: { action: 'login', email: email.trim(), password } });
+      if (error) {
+        let status = 0, msg = '';
+        try { const r = (error as any).context; status = r?.status ?? 0; const j = await r?.json?.(); msg = j?.error ?? ''; } catch { /* no body */ }
+        if (status === 400 || status === 401 || status === 429) return friendly(msg || 'Incorrect email or password.');
+        if (status === 0 || isNetworkError(error)) return friendly('Failed to fetch').replace('This action needs the internet; try again when you are back online.', 'Sign in once while you are online.');
+        // the gate is unavailable (not a rejection): fall back to a normal sign-in so staff are never locked out of their work
+        const r = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        return r.error ? friendly(r.error.message) : null;
+      }
+      const sess = (data as any)?.session;
+      if (!sess?.access_token) return 'Incorrect email or password.';
+      const { error: e2 } = await supabase.auth.setSession({ access_token: sess.access_token, refresh_token: sess.refresh_token });
+      return e2 ? friendly(e2.message) : null;
+    } catch (e: any) {
+      return friendly(e?.message || 'Failed to fetch').replace('This action needs the internet; try again when you are back online.', 'Sign in once while you are online.');
+    }
   }, []);
 
   const signOut = useCallback(async () => {
@@ -82,13 +99,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendReset = useCallback(async (email: string) => {
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
-    return error ? error.message : null;
+    try {
+      const { error } = await supabase.functions.invoke('auth-gate', { body: { action: 'reset', email: email.trim() } });
+      if (error) {
+        let status = 0, msg = '';
+        try { const r = (error as any).context; status = r?.status ?? 0; const j = await r?.json?.(); msg = j?.error ?? ''; } catch { /* no body */ }
+        if (status === 429 || status === 400) return friendly(msg);
+        if (status === 0 || isNetworkError(error)) return friendly('Failed to fetch');
+        const r = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin });
+        return r.error ? friendly(r.error.message) : null;
+      }
+      return null;
+    } catch (e: any) { return friendly(e?.message || 'Failed to fetch'); }
   }, []);
 
   const setPassword = useCallback(async (password: string) => {
     const { error } = await supabase.auth.updateUser({ password, data: { must_change_password: false } });
-    if (error) return error.message;
+    if (error) return friendly(error.message);
     setRecovery(false);
     return null;
   }, []);

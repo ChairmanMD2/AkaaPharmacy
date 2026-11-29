@@ -49,6 +49,29 @@ These limits are enforced in the database (row-level security and checked functi
 | Expenses | S/No., description, unit cost, quantity, auto total; month / date-range reports, CSV, print. |
 | Reports, Users, Settings | Sales summary and admin-only profit; staff roles; business details, Paystack switch, printing help. |
 
+## Security
+
+What is enforced **on the server** (not just hidden in the screens):
+
+* **Row-level security on every table**, and signed-in users can only *read* the ledger tables (stock, sales, payments, orders, deliveries). Every change goes through checked functions that verify the person's role and branch.
+* **Purchase costs are hidden** from everyone except the administrator (and, for stock screens, the inventory officer and pharmacist through a checked function). A signed-in cashier cannot read cost columns, even by calling the data service directly. (Fixed in migration 11: an earlier blanket permission had re-exposed them.)
+* **Sign-in rate limiting:** wrong passwords are counted on the server: **5 per email and 30 per network address in 15 minutes**, then a lock until the oldest failure ages out. Reset-email requests are limited to 3 per email and 20 per network address per hour. The messages never reveal whether an email has an account.
+* **Delivery-code lock:** five wrong customer codes lock that delivery for the rider for 15 minutes.
+* **Proof of delivery** is compulsory for riders and couriers; office overrides need a confirmed payment and a recorded reason.
+* **Payments:** each payment reference can be used once; Paystack payments are confirmed with Paystack by the server, never trusted from the browser.
+* **Uploads:** prescriptions are private, limited to 5 MB and to JPG / PNG / WebP / PDF, readable only by administrator, pharmacist and cashier, and opened inside the app.
+* **Browser protection** (set in `vercel.json`): strict Content-Security-Policy (only this site's code may run), no framing, no MIME sniffing, HSTS, a tight Referrer and Permissions policy.
+* **Exports** neutralise spreadsheet formulas (a cell starting with `=`, `+`, `-` or `@` is written as text).
+* **Error messages** shown to staff are plain sentences; technical details are never displayed.
+
+Settings to switch on in the **Supabase dashboard** (these cannot be set from the app or this repository):
+
+1. *Authentication → Rate Limits*: keep the sign-in, token-refresh and email limits tight. The app's own limiter protects the app's sign-in screen; Supabase's limits protect the underlying sign-in address.
+2. *Authentication → Attack Protection*: switch on **CAPTCHA** (Turnstile or hCaptcha) if you see abuse.
+3. *Authentication → Passwords*: raise the **minimum length to 10** and require letters and numbers (the app already asks for this when people set a password); switch on **leaked-password protection** if your plan includes it.
+4. *Authentication → Providers → Email*: keep **sign-ups disabled** (accounts are created only by the administrator).
+5. Use a **strong, unique password** for each administrator and enable the Google account's 2-Step Verification for the sender mailbox.
+
 ## Reports (exportable)
 
 **Reports** (administrator and pharmacist) has one tab per report. Every report can be **exported to Excel (CSV)** and **printed / saved as PDF**, and every date range takes a **date and time**.

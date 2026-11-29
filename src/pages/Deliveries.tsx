@@ -42,8 +42,9 @@ export default function Deliveries() {
     toast(status === 'failed' ? 'Marked as failed.' : 'Status updated.'); setFail(null); setText(''); jobs.reload();
   };
   const confirm = async () => {
-    const { error } = await supabase.rpc('confirm_delivery', { p_job: deliver.id, p_code: code, p_recipient: text, p_collected: collected === '' ? null : Number(collected), p_photo: null, p_override_reason: mine ? null : override.trim() || null });
+    const { data: res, error } = await supabase.rpc('confirm_delivery', { p_job: deliver.id, p_code: code, p_recipient: text, p_collected: collected === '' ? null : Number(collected), p_photo: null, p_override_reason: mine ? null : override.trim() || null });
     if (error) return toast(errMsg(error), 'error');
+    if (res && res.ok === false) return toast(res.error || 'The delivery could not be confirmed.', 'error');
     toast('Delivery confirmed.'); setDeliver(null); setCode(''); setText(''); setCollected(''); setOverride(''); jobs.reload();
   };
 

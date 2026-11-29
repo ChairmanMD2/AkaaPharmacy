@@ -21,6 +21,7 @@ import { discAmt, discountProblem, noDisc, policyFor, totalsOf, type Disc } from
 import { fmtDate } from '../lib/format';
 import { PaystackModal } from '../components/PaystackModal';
 import { uid } from '../lib/format';
+import { friendly } from '../lib/supabase';
 
 interface Line { drug: Drug; qty: number; price: number; d: Disc }
 interface Svc { key: string; service_id?: string; description: string; price: number; qty: number; d: Disc }
@@ -235,7 +236,7 @@ export default function POS() {
       setCart([]); setSvcs([]); setInvDisc(noDisc()); setCustomer(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setQ('');
       syncAll(profile!.branch_id); // background upload
     } catch (e: any) {
-      toast(e.message || 'Could not save the sale.', 'error');
+      toast(friendly(e?.message || 'Could not save the sale.'), 'error');
     } finally {
       setSaving(false);
     }

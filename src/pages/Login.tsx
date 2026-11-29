@@ -26,7 +26,7 @@ export default function Login() {
     setBusy(true); setErr(null);
     const m = await sendReset(email);
     setBusy(false);
-    if (m) setErr(/not authorized|rate limit|over_email/i.test(m) ? 'The email could not be sent right now. Ask your administrator for a temporary password.' : m);
+    if (m) setErr(m);
     else setSent(true);
   };
 
@@ -64,7 +64,7 @@ export default function Login() {
           <Logo size={52} />
           <div><h1 className="text-xl font-semibold">AkaaPharmacy</h1><p className="text-sm text-muted">Sign in to continue</p></div>
         </div>
-        {!configured && <p className="mb-3 rounded-lg bg-badsoft p-3 text-sm text-bad">Server settings are missing (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY).</p>}
+        {!configured && <p className="mb-3 rounded-lg bg-badsoft p-3 text-sm text-bad">The app is not set up correctly. Please contact support.</p>}
         <form onSubmit={submit} className="space-y-4">
           <Field label="Email"><Input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <Field label="Password"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>

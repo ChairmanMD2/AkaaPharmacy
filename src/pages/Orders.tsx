@@ -10,6 +10,7 @@ import { PAY_LABEL, type Drug, type PayMethod, type Role } from '../lib/types';
 import { Badge, Button, Card, Confirm, Drawer, Empty, ErrorBox, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { PaystackModal } from '../components/PaystackModal';
+import { FileViewer } from '../components/FileViewer';
 import { runOrQueue } from '../lib/outbox';
 
 export const ORDER_STATUS: Record<string, { label: string; tone: 'neutral' | 'ok' | 'warn' | 'bad' | 'info' | 'brand' }> = {
@@ -154,6 +155,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const role = profile?.role as Role;
   const [modal, setModal] = useState<null | 'pay' | 'dispatch' | 'cancel' | 'reject' | 'pickup' | 'return'>(null);
   const [text, setText] = useState('');
+  const [rxPath, setRxPath] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const d = useAsync(async () => {
@@ -181,16 +183,14 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const rpc = (fn: string, args: any) => supabase.rpc(fn, args);
 
   const upload = async (file: File) => {
-    if (file.size > 8 * 1024 * 1024) return toast('File too large (max 8 MB).', 'error');
-    const path = `${o.id}/${uid()}-${file.name.replace(/[^\w.-]/g, '_')}`;
+    if (file.size > 5 * 1024 * 1024) return toast('That file is too large (the limit is 5 MB). Take a smaller photo or scan.', 'error');
+    if (!['image/jpeg', 'image/png', 'image/webp', 'application/pdf'].includes(file.type)) return toast('Please attach a photo (JPG, PNG, WebP) or a PDF.', 'error');
+    const path = `${o.id}/${uid()}.${file.type === 'application/pdf' ? 'pdf' : file.type.split('/')[1].replace('jpeg', 'jpg')}`;
     const up = await supabase.storage.from('prescriptions').upload(path, file, { contentType: file.type });
     if (up.error) return toast(errMsg(up.error), 'error');
     await act(() => rpc('add_prescription', { p_order: o.id, p_file_path: path, p_prescriber: null, p_note: null }), 'Prescription attached.');
   };
-  const viewRx = async (path: string) => {
-    const { data } = await supabase.storage.from('prescriptions').createSignedUrl(path, 120);
-    if (data?.signedUrl) window.open(data.signedUrl, '_blank', 'noopener');
-  };
+  const viewRx = (path: string) => setRxPath(path);
 
   const actions: React.ReactNode[] = [];
   if (o.status === 'placed' && cashierish) {
@@ -265,6 +265,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       {modal === 'dispatch' && <DispatchModal order={o} onClose={() => setModal(null)} act={act} />}
       {modal === 'pickup' && <Confirm title="Customer collected?" confirmLabel="Hand over" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_complete_pickup', { p_order: o.id, p_collected_by: text }), 'Order handed over.')}><Field label="Collected by (name)"><Input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field></Confirm>}
       {modal === 'cancel' && <Confirm title="Cancel this order?" danger confirmLabel="Cancel order" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_cancel', { p_order: o.id, p_reason: text }), 'Order cancelled.')} message="Reserved stock is released. If the customer already paid, the order is flagged for refund."><Field label="Reason *"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
+      {rxPath && <FileViewer bucket="prescriptions" path={rxPath} title="Prescription" onClose={() => setRxPath(null)} />}
       {modal === 'reject' && <Confirm title="Reject prescription?" danger confirmLabel="Reject & cancel" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_pharmacist_review', { p_order: o.id, p_approve: false, p_note: text }), 'Prescription rejected; order cancelled.')}><Field label="Reason"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
       {modal === 'return' && <Confirm title="Return goods to shelf?" confirmLabel="Return to stock" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_return', { p_order: o.id, p_note: text || null }), 'Stock returned.')} message="Use this once the courier has physically brought the goods back and you have checked them."><Field label="Note"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
     </Drawer>

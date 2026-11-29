@@ -47,7 +47,7 @@ export default function Users() {
   const emailReset = async (u: any) => {
     if (!u.email) return toast('This user has no email on file.', 'error');
     const m = await sendReset(u.email);
-    if (m) toast(/not authorized|rate limit|over_email/i.test(m) ? 'Email could not be sent (email delivery is not set up for outside addresses yet). Use "Temporary password" instead.' : m, 'error');
+    if (m) toast(m, 'error');
     else toast(`Reset link sent to ${u.email}.`);
   };
 
@@ -75,7 +75,7 @@ export default function Users() {
         )}
       </Card>
       <HowToSignIn />
-      <p className="mt-3 text-xs text-muted">Temporary passwords always work. Emailed reset links only reach outside addresses after you connect your official email (SMTP) in Supabase.</p>
+      <p className="mt-3 text-xs text-muted">Temporary passwords always work. Emailed reset links need the pharmacy's official sender email to be connected by your technical support.</p>
       {edit && <EditUser user={edit} self={edit.id === profile?.id} branches={users.data?.branches ?? []} onClose={() => setEdit(null)} onSave={save} />}
       {adding && <AddUser branches={users.data?.branches ?? []} onClose={() => setAdding(false)} onCreate={create} />}
       {resetFor && <Confirm title="Give a temporary password?" confirmLabel="Generate password" onClose={() => setResetFor(null)} onConfirm={tempPassword}
