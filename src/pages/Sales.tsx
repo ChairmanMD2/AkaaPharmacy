@@ -119,7 +119,7 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
   const [reason, setReason] = useState('');
   const detail = useAsync(async () => {
     const { data, error } = await supabase.from('sales')
-      .select('id, sale_items(id,quantity,unit_price,line_total,batch_id,drug_id,drugs(name)), payments(id,method,amount,status,reference,note), sale_returns(id,return_no,reason,refund_method,refund_amount,created_at,sale_return_items(sale_item_id,quantity,restocked))').eq('id', sale.id).single();
+      .select('id, sale_items(id,quantity,unit_price,discount,line_total,batch_id,drug_id,drugs(name)), sale_services(id,description,quantity,unit_price,discount,line_total), payments(id,method,amount,status,reference,note), sale_returns(id,return_no,reason,refund_method,refund_amount,created_at,sale_return_items(sale_item_id,quantity,restocked))').eq('id', sale.id).single();
     if (error) throw error;
     return data as any;
   }, [sale.id], { cacheKey: `sales.detail.${sale.id}` });
@@ -148,9 +148,13 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
           <h3 className="mb-1 text-sm font-semibold">Items</h3>
           <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
             {detail.data.sale_items.map((i: any) => (
-              <li key={i.id} className="flex justify-between px-3 py-2 text-sm"><span>{i.quantity} × {i.drugs?.name}{!i.batch_id && <Badge tone="bad">No stock found</Badge>}</span><span className="tnum">{money(i.line_total)}</span></li>
+              <li key={i.id} className="flex justify-between px-3 py-2 text-sm"><span>{i.quantity} × {i.drugs?.name}{!i.batch_id && <Badge tone="bad">No stock found</Badge>}</span><span className="tnum">{money(i.line_total)}{Number(i.discount) > 0 && <span className="ml-1 text-xs text-ok">(−{money(i.discount)})</span>}</span></li>
+            ))}
+            {(detail.data.sale_services ?? []).map((v: any) => (
+              <li key={v.id} className="flex justify-between bg-brand/[0.03] px-3 py-2 text-sm"><span>{v.quantity} × {v.description} <Badge tone="brand">service</Badge></span><span className="tnum">{money(v.line_total)}{Number(v.discount) > 0 && <span className="ml-1 text-xs text-ok">(−{money(v.discount)})</span>}</span></li>
             ))}
           </ul>
+          {(Number(sale.line_discount) > 0 || Number(sale.discount) > 0) && <p className="-mt-2 mb-4 text-xs text-muted">Discounts given: item discounts {money(sale.line_discount ?? 0)} · invoice discount {money(sale.discount)}</p>}
           <h3 className="mb-1 text-sm font-semibold">Payments</h3>
           <ul className="divide-y divide-line rounded-lg border border-line">
             {detail.data.payments.map((p: any) => (
@@ -176,7 +180,9 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
       {reprint && detail.data && (
         <ReceiptModal title={`Receipt ${sale.receipt_no}${sale.status === 'voided' ? ' (VOIDED)' : ''}`} onClose={() => setReprint(false)} sale={{
           id: sale.id, local_ref: sale.local_ref ?? '', receipt_no: sale.receipt_no, branch_id: sale.branch_id, sold_at: sale.sold_at, created_at: sale.sold_at,
-          cashier_name: sale.cashier, items: detail.data.sale_items.map((i: any) => ({ drug_id: i.drug_id ?? '', name: i.drugs?.name ?? 'Item', quantity: i.quantity, unit_price: Number(i.unit_price) })),
+          cashier_name: sale.cashier, items: detail.data.sale_items.map((i: any) => ({ drug_id: i.drug_id ?? '', name: i.drugs?.name ?? 'Item', quantity: i.quantity, unit_price: Number(i.unit_price), discount: Number(i.discount) || 0 })),
+          services: (detail.data.sale_services ?? []).map((v: any) => ({ description: v.description, quantity: v.quantity, unit_price: Number(v.unit_price), discount: Number(v.discount) || 0 })),
+          line_discount: Number(sale.line_discount) || 0,
           discount: Number(sale.discount), subtotal: Number(sale.subtotal), total: Number(sale.total),
           payments: detail.data.payments.filter((p: any) => p.status !== 'rejected').map((p: any) => ({ method: p.method, amount: Number(p.amount), reference: p.reference ?? undefined })),
           alloc: [], status: 'synced', attempts: 0,
@@ -205,8 +211,8 @@ function ReturnModal({ sale, items, returns, onClose, onDone }: { sale: any; ite
   const [restock, setRestock] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const ratio = Number(sale.subtotal) > 0 ? Number(sale.total) / Number(sale.subtotal) : 1; // refund what was really paid after any discount
-  const chosen = rows.map((r) => ({ id: r.id, q: Math.min(Math.max(parseInt(qty[r.id] || '0', 10) || 0, 0), r.left), price: Number(r.unit_price) })).filter((x) => x.q > 0);
+  const ratio = Number(sale.subtotal) - Number(sale.line_discount ?? 0) > 0 ? Number(sale.total) / (Number(sale.subtotal) - Number(sale.line_discount ?? 0)) : 1; // refund what was really paid after any discount
+  const chosen = rows.map((r) => ({ id: r.id, q: Math.min(Math.max(parseInt(qty[r.id] || '0', 10) || 0, 0), r.left), price: Number(r.line_total) / Number(r.quantity) })).filter((x) => x.q > 0);
   const refund = Math.round(chosen.reduce((s, x) => s + x.price * x.q * ratio, 0) * 100) / 100;
 
   const submit = async () => {

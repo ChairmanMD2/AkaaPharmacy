@@ -1,0 +1,167 @@
+import { useEffect, useRef, useState } from 'react';
+import { Check, CheckCircle2, Download, LogOut, MapPin, Navigation, Phone, Radio, WifiOff } from 'lucide-react';
+import { useAuth } from '../lib/auth';
+import { errMsg, supabase } from '../lib/supabase';
+import { useAsync, useOnline } from '../lib/hooks';
+import { pushOutbox } from '../lib/outbox';
+import { onReconnect } from '../lib/connectivity';
+import { startRealtime } from '../lib/realtime';
+import { useRiderTracking } from '../lib/tracking';
+import { fmtDateTime, money } from '../lib/format';
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Spinner, Textarea } from '../components/ui';
+import { SignaturePad, type SignaturePadHandle } from '../components/SignaturePad';
+import { useToast } from '../components/toast';
+
+const COLS = 'id,order_id,status,recipient_name,recipient_phone,address,notes,items_summary,cod_amount,assigned_at,delivered_at,failure_reason';
+const ACTIVE = ['assigned', 'picked_up', 'in_transit'];
+
+/**
+ * The rider's own app: opened at /courier and installable on the phone as "Akaa Courier".
+ * Shows only the jobs assigned to this rider, shares live location while on the road, and records the customer's sign-off.
+ */
+export default function Courier() {
+  const { profile, signOut } = useAuth();
+  const toast = useToast();
+  const online = useOnline();
+  const [deliver, setDeliver] = useState<any | null>(null);
+  const [fail, setFail] = useState<any | null>(null);
+  const [failText, setFailText] = useState('');
+  const [share, setShare] = useState(true);
+  const [installEvt, setInstallEvt] = useState<any>(null);
+
+  // Install as its own app ("Akaa Courier") rather than the full pharmacy app.
+  useEffect(() => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    const old = link?.getAttribute('href') ?? null;
+    link?.setAttribute('href', '/courier.webmanifest');
+    const prevTitle = document.title; document.title = 'Akaa Courier';
+    const h = (e: Event) => { e.preventDefault(); setInstallEvt(e); };
+    window.addEventListener('beforeinstallprompt', h);
+    return () => { window.removeEventListener('beforeinstallprompt', h); if (old) link?.setAttribute('href', old); document.title = prevTitle; };
+  }, []);
+
+  const jobs = useAsync(async () => {
+    const { data, error } = await supabase.from('delivery_jobs').select(COLS).order('assigned_at', { ascending: false }).limit(60);
+    if (error) throw error;
+    return data as any[];
+  }, [], { cacheKey: 'courier.jobs' });
+
+  // live refresh when the office assigns a job, and upload anything saved while offline (location trail)
+  useEffect(() => startRealtime(() => undefined), []);
+  useEffect(() => { const run = () => { void pushOutbox(); }; const off = onReconnect(run); const t = setInterval(() => { if (navigator.onLine) run(); }, 20000); return () => { off(); clearInterval(t); }; }, []);
+
+  const list = jobs.data ?? [];
+  const active = list.filter((j) => ACTIVE.includes(j.status));
+  const done = list.filter((j) => !ACTIVE.includes(j.status)).slice(0, 8);
+  const onRoad = active.filter((j) => j.status === 'picked_up' || j.status === 'in_transit');
+  const tracking = useRiderTracking(share ? onRoad.map((j) => j.id) : [], share && onRoad.length > 0);
+
+  const step = async (j: any, status: string, note?: string) => {
+    const { error } = await supabase.rpc('courier_update_job', { p_job: j.id, p_status: status, p_note: note ?? null });
+    if (error) return toast(errMsg(error), 'error');
+    toast(status === 'failed' ? 'Marked as failed.' : status === 'picked_up' ? 'Picked up. Drive safely!' : 'On the way.');
+    setFail(null); setFailText(''); jobs.reload();
+  };
+  const mapsUrl = (a: string) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(a)}&travelmode=driving`;
+
+  return (
+    <div className="mx-auto flex min-h-full max-w-xl flex-col bg-bg">
+      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 bg-brand px-4 py-3 text-white shadow">
+        <div><p className="text-base font-semibold leading-tight">Akaa Courier</p><p className="text-xs text-white/80">{profile?.full_name}</p></div>
+        <div className="flex items-center gap-2">
+          {!online && <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-1 text-xs"><WifiOff size={12} />Offline</span>}
+          {installEvt && <Button size="sm" onClick={async () => { installEvt.prompt(); await installEvt.userChoice?.catch(() => null); setInstallEvt(null); }}><Download size={14} />Install</Button>}
+          <button aria-label="Sign out" onClick={signOut} className="rounded-lg p-2 hover:bg-white/15"><LogOut size={18} /></button>
+        </div>
+      </header>
+
+      <main className="flex-1 space-y-3 p-3">
+        {onRoad.length > 0 && (
+          <Card className="flex items-center justify-between gap-3 p-3 text-sm">
+            <span className="flex items-center gap-2"><Radio size={16} className={tracking.state === 'tracking' ? 'text-ok' : 'text-warn'} />
+              {!share ? 'Location sharing is off' : tracking.state === 'tracking' ? 'Sharing your live location with the pharmacy' : tracking.state === 'denied' ? 'Location is blocked. Allow it in the browser settings.' : tracking.state === 'unsupported' ? 'This phone cannot share location.' : 'Finding your location…'}</span>
+            <label className="flex shrink-0 items-center gap-1.5 text-xs"><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />Share</label>
+          </Card>
+        )}
+        {jobs.loading && !jobs.data ? <Spinner /> : jobs.error ? <ErrorBox message={jobs.error} onRetry={jobs.reload} /> : (
+          <>
+            {!active.length && <Card><Empty title="No deliveries assigned" hint="New jobs appear here by themselves when the pharmacy assigns them to you." /></Card>}
+            {active.map((j) => (
+              <Card key={j.id} className="space-y-2 p-4">
+                <div className="flex items-start justify-between gap-2"><p className="text-lg font-semibold leading-tight">{j.recipient_name}</p><Badge tone={j.status === 'in_transit' ? 'info' : 'warn'}>{j.status.replace('_', ' ')}</Badge></div>
+                <p className="flex gap-2 text-sm"><MapPin size={16} className="mt-0.5 shrink-0 text-muted" />{j.address}{j.notes ? ` (${j.notes})` : ''}</p>
+                <p className="text-sm text-muted">{j.items_summary}</p>
+                {Number(j.cod_amount) > 0 && <p className="rounded-md bg-warnsoft px-2 py-1.5 text-sm text-warn">Collect cash: <b>{money(j.cod_amount)}</b></p>}
+                <div className="grid grid-cols-2 gap-2">
+                  <a href={mapsUrl(j.address)} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-line bg-surface text-sm font-medium"><Navigation size={16} />Directions</a>
+                  {j.recipient_phone ? <a href={`tel:${j.recipient_phone}`} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-line bg-surface text-sm font-medium"><Phone size={16} />Call</a> : <span />}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {j.status === 'assigned' && <Button size="lg" onClick={() => step(j, 'picked_up')}>Picked up</Button>}
+                  {j.status !== 'in_transit' && <Button size="lg" onClick={() => step(j, 'in_transit')}>On the way</Button>}
+                  <Button size="lg" variant="primary" className="col-span-2" onClick={() => setDeliver(j)}><Check size={18} />Delivered · customer sign-off</Button>
+                  <Button className="col-span-2" onClick={() => setFail(j)}>Could not deliver</Button>
+                </div>
+              </Card>
+            ))}
+            {done.length > 0 && (
+              <section className="pt-2">
+                <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted">Recent</h2>
+                <ul className="space-y-2">{done.map((j) => <li key={j.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-medium">{j.recipient_name}</span><span className="text-xs text-muted">{j.delivered_at ? fmtDateTime(j.delivered_at) : j.failure_reason}</span></span><Badge tone={j.status === 'delivered' ? 'ok' : 'bad'}>{j.status}</Badge></li>)}</ul>
+              </section>
+            )}
+          </>
+        )}
+        <p className="pb-4 pt-2 text-center text-[11px] text-muted">Keep this app open with the screen on while you ride so your location reaches the pharmacy. Not installed? In Chrome tap ⋮ then “Install app” or “Add to Home screen”.</p>
+      </main>
+
+      {deliver && <SignOff job={deliver} online={online} onClose={() => setDeliver(null)} onDone={() => { setDeliver(null); jobs.reload(); }} />}
+      {fail && (
+        <Modal title="Could not deliver" onClose={() => setFail(null)} footer={<><Button onClick={() => setFail(null)}>Cancel</Button><Button variant="danger" disabled={!failText.trim()} onClick={() => step(fail, 'failed', failText)}>Mark failed</Button></>}>
+          <Field label="What happened? *"><Textarea value={failText} onChange={(e) => setFailText(e.target.value)} placeholder="Customer unreachable, wrong address…" /></Field>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function SignOff({ job, online, onClose, onDone }: { job: any; online: boolean; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const pad = useRef<SignaturePadHandle>(null);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [cash, setCash] = useState(Number(job.cod_amount) > 0 ? String(job.cod_amount) : '');
+  const [signed, setSigned] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    if (!online) return toast('You need a connection to confirm a delivery. Try again when you have signal.', 'error');
+    if (code.length !== 6) return toast('Enter the 6-digit code the customer received.', 'error');
+    if (!name.trim()) return toast('Enter the name of the person who received it.', 'error');
+    setBusy(true);
+    let pos: GeolocationPosition | null = null;
+    try { pos = await new Promise<GeolocationPosition>((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 8000, maximumAge: 20000 })); } catch { /* location is a bonus, not a requirement */ }
+    const { error } = await supabase.rpc('confirm_delivery', {
+      p_job: job.id, p_code: code, p_recipient: name.trim(), p_collected: cash === '' ? null : Number(cash), p_photo: null,
+      p_signature: pad.current?.toDataURL() ?? null, p_lat: pos?.coords.latitude ?? null, p_lng: pos?.coords.longitude ?? null,
+    });
+    setBusy(false);
+    if (error) return toast(errMsg(error), 'error');
+    toast('Delivery confirmed. Well done!');
+    onDone();
+  };
+
+  return (
+    <Modal title="Customer sign-off" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}><CheckCircle2 size={16} />Confirm delivered</Button></>}>
+      <div className="grid gap-3">
+        <p className="text-sm text-muted">Deliver to <b className="text-fg">{job.recipient_name}</b>. Ask the customer for the 6-digit code they were sent, then let them sign.</p>
+        <Field label="Customer's 6-digit code *"><Input inputMode="numeric" maxLength={6} autoFocus className="text-center text-xl tracking-[0.4em]" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} /></Field>
+        <Field label="Received by (name) *"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        {Number(job.cod_amount) > 0 && <Field label="Cash collected" hint={`Expected ${money(job.cod_amount)}. A difference is flagged for the office.`}><Input inputMode="decimal" value={cash} onChange={(e) => setCash(e.target.value.replace(/[^\d.]/g, ''))} /></Field>}
+        {/* not wrapped in <Field>: a <label> would turn the lift of the finger into a click on "Clear signature" */}
+        <div><p className="mb-1 text-sm font-medium">{signed ? 'Signature' : 'Signature (recommended)'}</p><SignaturePad ref={pad} onChange={(empty) => setSigned(!empty)} /></div>
+        {!online && <p className="rounded-md bg-warnsoft p-2 text-xs text-warn">You are offline. Confirming a delivery needs a connection so the code can be checked.</p>}
+      </div>
+    </Modal>
+  );
+}

@@ -22,10 +22,12 @@ const Expenses = lazy(() => import('./pages/Expenses'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Users = lazy(() => import('./pages/Users'));
 const Settings = lazy(() => import('./pages/Settings'));
+const Tracking = lazy(() => import('./pages/Tracking'));
+const Courier = lazy(() => import('./pages/Courier'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
-  if (!can(profile?.role, feature)) return <Navigate to={isCourier(profile?.role) ? '/deliveries' : '/'} replace />;
+  if (!can(profile?.role, feature)) return <Navigate to={isCourier(profile?.role) ? '/courier' : '/'} replace />;
   return children;
 }
 
@@ -52,14 +54,16 @@ function Gate() {
   return (
     <Suspense fallback={<Spinner label="Loading…" />}>
       <Routes>
+        <Route path="courier" element={<Guard feature="courier_app"><Courier /></Guard>} />
         <Route element={<Layout />}>
-          <Route index element={isCourier(profile.role) ? <Navigate to="/deliveries" replace /> : <Guard feature="dashboard"><Dashboard /></Guard>} />
+          <Route index element={isCourier(profile.role) ? <Navigate to="/courier" replace /> : <Guard feature="dashboard"><Dashboard /></Guard>} />
           <Route path="pos" element={<Guard feature="pos"><POS /></Guard>} />
           <Route path="inventory" element={<Guard feature="inventory"><Inventory /></Guard>} />
           <Route path="receiving" element={<Guard feature="receiving"><Receiving /></Guard>} />
           <Route path="sales" element={<Guard feature="sales"><Sales /></Guard>} />
           <Route path="orders" element={<Guard feature="orders"><Orders /></Guard>} />
           <Route path="deliveries" element={<Guard feature="deliveries"><Deliveries /></Guard>} />
+          <Route path="tracking" element={<Guard feature="tracking"><Tracking /></Guard>} />
           <Route path="wishlist" element={<Guard feature="wishlist"><Wishlist /></Guard>} />
           <Route path="shifts" element={<Guard feature="shifts"><Shifts /></Guard>} />
           <Route path="expenses" element={<Guard feature="expenses"><Expenses /></Guard>} />

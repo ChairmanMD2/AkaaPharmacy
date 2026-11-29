@@ -28,11 +28,20 @@ export function ReceiptBody({ sale, settings, branch }: { sale: PendingSale; set
         <div key={k} style={{ marginBottom: 3 }}>
           <div>{i.name}</div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{i.quantity} x {money(i.unit_price)}</span><span>{money(i.quantity * i.unit_price)}</span></div>
+          {!!i.discount && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>  discount</span><span>-{money(i.discount)}</span></div>}
+        </div>
+      ))}
+      {(sale.services ?? []).map((v, k) => (
+        <div key={`s${k}`} style={{ marginBottom: 3 }}>
+          <div>{v.description} (service)</div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{v.quantity} x {money(v.unit_price)}</span><span>{money(v.quantity * v.unit_price)}</span></div>
+          {!!v.discount && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>  discount</span><span>-{money(v.discount)}</span></div>}
         </div>
       ))}
       <hr style={{ margin: '6px 0', borderTop: '1px dashed #000' }} />
       <Line a="Subtotal" b={money(sale.subtotal)} />
-      {sale.discount > 0 && <Line a="Discount" b={`-${money(sale.discount)}`} />}
+      {(sale.line_discount ?? 0) > 0 && <Line a="Item discounts" b={`-${money(sale.line_discount!)}`} />}
+      {sale.discount > 0 && <Line a="Invoice discount" b={`-${money(sale.discount)}`} />}
       <Line a="TOTAL" b={money(sale.total)} bold />
       {sale.payments.map((p, k) => <Line key={k} a={`${PAY_LABEL[p.method]}${p.reference ? ` (${p.reference})` : ''}`} b={money(p.amount)} />)}
       {change > 0 && <Line a="Change" b={money(change)} />}

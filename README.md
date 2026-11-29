@@ -19,7 +19,7 @@ Everyone uses the **same web address**. An administrator creates each account in
 | **Administrator** | everything | all of the below, plus Users, Settings, Reports and profit, voids, view audit data, any branch |
 | **Pharmacist** | Dashboard, POS, Inventory, Receiving, Sales, Orders, Deliveries, Wish List, Cash-up, Expenses, Reports | sell, approve prescription orders, receive stock, adjust stock, void sales, refund returns, review expenses (own branch) |
 | **Cashier** | Dashboard, POS, Inventory (view), Sales, Orders, Wish List, Cash-up, Expenses | sell and take payments, record wish-list items and expenses, verify payments, open/close own shift; **cannot** change stock, void or refund |
-| **Inventory officer** | Dashboard, Inventory, Receiving, Orders, Wish List, Expenses | receive and adjust stock, import stock, reserve/pack/dispatch orders; **cannot** sell or see sales |
+| **Inventory officer** | Dashboard, Inventory, Receiving, Orders, Live tracking, Wish List, Expenses | receive and adjust stock, import stock, reserve/pack/dispatch orders; **cannot** sell or see sales |
 | **Rider / Courier** | only *My deliveries* | see only their own jobs, mark picked up / failed, confirm delivery with the customer's code; **no** access to stock, sales or other customers |
 
 These limits are enforced in the database (row-level security and checked functions), not only by hiding menu items.
@@ -48,6 +48,39 @@ These limits are enforced in the database (row-level security and checked functi
 | Orders / Deliveries | placed → payment → pharmacist (Rx) → reserved → packed → dispatched → delivered; riders/couriers see only their jobs and confirm with the customer's one-time code. |
 | Expenses | S/No., description, unit cost, quantity, auto total; month / date-range reports, CSV, print. |
 | Reports, Users, Settings | Sales summary and admin-only profit; staff roles; business details, Paystack switch, printing help. |
+
+## Reports (exportable)
+
+**Reports** (administrator and pharmacist) has one tab per report. Every report can be **exported to Excel (CSV)** and **printed / saved as PDF**, and every date range takes a **date and time**.
+
+| Tab | What it gives |
+|---|---|
+| Sales performance | Daily, weekly or monthly (or any selected range): sales, gross, discounts, net, cash vs other payments, service charges, voids |
+| Staff performance | Each person's sales on a chosen date-and-time range (or everyone side by side): count, net, discounts given, average sale, first and last sale, flagged sales; plus payment methods and best sellers |
+| Work shifts | The administrator names working shifts (e.g. Morning 08:00–16:00, Night 20:00–08:00). Report one shift on a day or on every day of a range, or any custom date-and-time window; staff totals included. A shift ending earlier than it starts runs past midnight |
+| Stock performance | Per product over a period: in stock now, received, sold, sales value, returned, adjusted, days of stock left at that pace, last sold |
+| Stock history | Every stock movement (received, sold, returned, adjusted, written off) with who and when, for all products or one |
+| Inventory | Everything on the shelf with prices, stock, reorder level, nearest expiry and status (administrators also see cost price and stock value) |
+| Expiry list | Batches expiring between two dates you choose (default: next 90 days, including those already expired) |
+| Low stock / Out of stock | Now, or **as at a past date and time** (worked out from today's stock and every movement since). Includes how much to order to reach the reorder level |
+| Summary & profit | The earlier summary: revenue, refunds, expenses and (administrator only) profit |
+
+Sales and staff figures come from the server (one query per report, so they stay fast with a lot of history). Inventory, expiry, low and out-of-stock for *now* come from the stock on the device, so they also work offline.
+
+## Service charges and discounts
+
+* **Service charges** (consultation, injection, blood-pressure check, delivery…): in the point of sale press **Service** to pick a saved service or type a new one (description, unit cost, number of units; the total is worked out). Tick *Save for next time* to keep it in the saved list, which works offline too. A service can be on an invoice with products, or **alone**.
+* **Print invoice** (before payment) prints the cart as an invoice with the invoice number, products, services and discounts.
+* **Discounts** can be set **per product line, per service line and on the whole invoice**, each as a **naira amount or a percentage** (the ₦ / % switch beside the box). Line discounts are taken first, then the invoice discount applies to what is left.
+* **Who may discount** is controlled in **Settings → Discount permissions**: for cashiers and pharmacists, switch discounts on or off and set the highest percentage on one invoice. Administrators are unlimited. The till stops anything above the limit; the server also flags any sale that goes over it for review. Refunds are worked out from what was actually paid, including discounts.
+
+## Delivery tracking and the courier app
+
+* **Live tracking** (administrator, pharmacist, inventory officer): a map of Nigeria with every rider on the road, the route taken so far, and where each delivery was handed over. It updates by itself within seconds.
+* **Akaa Courier app** at `/courier` (for example `https://your-site/courier`): riders sign in with their own account and see only their jobs. They tap *Picked up* and *On the way*; **Directions** opens Google Maps to the address; **Delivered** asks for the customer's 6-digit code, the receiver's name and the customer's **signature**, and records where it was delivered. The office can open the signature from Deliveries → *View sign-off*.
+* **Install on the phone:** open `/courier` in Chrome and use ⋮ → *Install app* / *Add to Home screen*; it installs as "Akaa Courier" on its own.
+* **Location is shared only while the app is open with the screen on** (a web page cannot read GPS in the background). The app keeps the screen awake while a delivery is on the road. With no signal the trail is saved on the phone and uploaded afterwards.
+* Maps use **OpenStreetMap** (free, no account or key). Google Maps' map would need your own Google Cloud billing account and API key; the tracking data (`delivery_tracks`) is independent of the map, so the map can be swapped later.
 
 ## Barcode scanner
 

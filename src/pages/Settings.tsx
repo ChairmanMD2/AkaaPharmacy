@@ -7,6 +7,7 @@ import { Button, Card, ErrorBox, Field, Input, PageHeader, Spinner } from '../co
 import { useToast } from '../components/toast';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { paystackConfigured } from '../lib/paystack';
+import { policyFor } from '../lib/discount';
 
 const KEYS: { key: string; label: string; hint?: string; number?: boolean }[] = [
   { key: 'business_name', label: 'Business name' },
@@ -22,12 +23,15 @@ export default function Settings() {
   const toast = useToast();
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [pol, setPol] = useState<Record<string, { allowed: boolean; max_pct: string }>>({ cashier: { allowed: true, max_pct: '10' }, pharmacist: { allowed: true, max_pct: '30' } });
   const pendingCount = useLiveQuery(() => db.pending_sales.where('status').anyOf('pending', 'syncing', 'error').count(), [], 0);
   const s = useAsync(async () => {
     const { data, error } = await supabase.from('app_settings').select('key,value');
     if (error) throw error;
     const v: Record<string, string> = {};
-    (data ?? []).forEach((r: any) => (v[r.key] = String(r.value ?? '')));
+    (data ?? []).forEach((r: any) => (v[r.key] = typeof r.value === 'object' ? JSON.stringify(r.value) : String(r.value ?? '')));
+    const raw = (data ?? []).find((r: any) => r.key === 'discount_policy')?.value;
+    setPol({ cashier: { allowed: policyFor('cashier', { discount_policy: raw }).allowed, max_pct: String(policyFor('cashier', { discount_policy: raw }).max_pct) }, pharmacist: { allowed: policyFor('pharmacist', { discount_policy: raw }).allowed, max_pct: String(policyFor('pharmacist', { discount_policy: raw }).max_pct) } });
     setVals(v);
     return v;
   }, []);
@@ -46,6 +50,7 @@ export default function Settings() {
     setBusy(true);
     const rows: { key: string; value: any }[] = KEYS.map((k) => ({ key: k.key, value: k.number ? Number(vals[k.key] || 0) : (vals[k.key] ?? '') }));
     rows.push({ key: 'paystack_enabled', value: vals.paystack_enabled === 'true' });
+    rows.push({ key: 'discount_policy', value: Object.fromEntries(Object.entries(pol).map(([r, p]) => [r, { allowed: p.allowed, max_pct: Math.min(100, Math.max(0, Number(p.max_pct) || 0)) }])) });
     const { error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'key' });
     setBusy(false);
     if (error) return toast(errMsg(error), 'error');
@@ -70,6 +75,18 @@ export default function Settings() {
           <div className="mt-4 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>Save settings</Button></div>
         </Card>
       )}
+      <Card className="mt-4 p-4 text-sm">
+        <h2 className="mb-1 font-semibold">Discount permissions</h2>
+        <p className="text-muted">Choose who may give discounts at the till and the most they may give on one invoice (as a percentage of the invoice before discounts). Administrators are not limited. The till blocks anything above the limit, and the server flags any sale that still goes over it for your review. Remember to press <b>Save settings</b>.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {(['cashier', 'pharmacist'] as const).map((r) => (
+            <div key={r} className="rounded-lg border border-line p-3">
+              <label className="flex items-center gap-2 font-medium capitalize"><input type="checkbox" checked={pol[r].allowed} onChange={(e) => setPol({ ...pol, [r]: { ...pol[r], allowed: e.target.checked } })} />{r}s may give discounts</label>
+              <Field label="Highest discount per invoice (%)" className="mt-2"><Input inputMode="decimal" disabled={!pol[r].allowed} value={pol[r].max_pct} onChange={(e) => setPol({ ...pol, [r]: { ...pol[r], max_pct: e.target.value.replace(/[^\d.]/g, '') } })} /></Field>
+            </div>
+          ))}
+        </div>
+      </Card>
       <Card className="mt-4 p-4 text-sm">
         <h2 className="mb-1 font-semibold">Paystack payments</h2>
         <p className="text-muted">Lets staff take card, bank-transfer and USSD payments at the till and on orders. The sale is only recorded as paid after the server has confirmed the money with Paystack.</p>

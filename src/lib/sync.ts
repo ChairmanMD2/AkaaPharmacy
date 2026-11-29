@@ -66,8 +66,9 @@ export async function pushSales(): Promise<{ pushed: number; failed: number; off
       branch_id: s.branch_id,
       sold_at: s.sold_at,
       discount: s.discount,
+      services: (s.services ?? []).map((v) => ({ service_id: v.service_id ?? null, description: v.description, quantity: v.quantity, unit_price: v.unit_price, discount: v.discount ?? 0 })),
       notes: [s.notes, s.customer_name ? `Customer: ${s.customer_name}` : ''].filter(Boolean).join(' | ') || null,
-      items: s.items.map((i) => ({ drug_id: i.drug_id, quantity: i.quantity, unit_price: i.unit_price })),
+      items: s.items.map((i) => ({ drug_id: i.drug_id, quantity: i.quantity, unit_price: i.unit_price, discount: i.discount ?? 0 })),
       payments: s.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference ?? null })),
     };
     const { data, error } = await supabase.rpc('process_offline_sale', { p_sale: payload });
@@ -180,6 +181,8 @@ export interface NewSaleInput {
   customer_name?: string;
   notes?: string;
   items: PendingSale['items'];
+  services?: PendingSale['services'];
+  /** Invoice-level discount in naira (per-line discounts travel inside items / services). */
   discount: number;
   payments: PendingSale['payments'];
 }
@@ -204,8 +207,10 @@ export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
       const b = await db.batches.get(x.batch_id);
       if (b) await db.batches.put({ ...b, quantity_remaining: b.quantity_remaining - x.qty });
     }
-    const subtotal = input.items.reduce((s, i) => s + i.quantity * i.unit_price, 0);
-    const discount = Math.min(Math.max(input.discount, 0), subtotal);
+    const services = input.services ?? [];
+    const gross = input.items.reduce((s, i) => s + i.quantity * i.unit_price, 0) + services.reduce((s, v) => s + v.quantity * v.unit_price, 0);
+    const lineDisc = input.items.reduce((s, i) => s + (i.discount ?? 0), 0) + services.reduce((s, v) => s + (v.discount ?? 0), 0);
+    const discount = Math.min(Math.max(input.discount, 0), Math.max(0, gross - lineDisc));
     const sale: PendingSale = {
       id: uid(),
       local_ref,
@@ -217,9 +222,11 @@ export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
       customer_name: input.customer_name,
       notes: input.notes,
       items: input.items,
+      services,
+      line_discount: lineDisc,
       discount,
-      subtotal,
-      total: subtotal - discount,
+      subtotal: gross,
+      total: gross - lineDisc - discount,
       payments: input.payments,
       alloc,
       status: 'pending',
