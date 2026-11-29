@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { Clock3, Minus, PauseCircle, Plus, ShieldAlert, Trash2, X, ScanBarcode } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Clock3, Minus, PauseCircle, Plus, Printer, ShieldAlert, Trash2, X, ScanBarcode, Wrench } from 'lucide-react';
 import { db } from '../lib/db';
 import { useAuth } from '../lib/auth';
 import { availableFromBatches, saveSaleLocal, syncAll } from '../lib/sync';
@@ -14,11 +15,25 @@ import { useDebounced, useOnline } from '../lib/hooks';
 import { runOrQueue } from '../lib/outbox';
 import { beep, findByBarcode, useBarcodeScanner } from '../lib/scanner';
 import { CameraButton } from '../components/CameraScanner';
-import { getHeld, putHeld, takePrefill, type HeldCart } from '../lib/invoice';
+import { getHeld, nextInvoiceNo, putHeld, takePrefill, type HeldCart } from '../lib/invoice';
+import { ServicePicker } from '../components/ServicePicker';
+import { discAmt, discountProblem, noDisc, policyFor, totalsOf, type Disc } from '../lib/discount';
+import { fmtDate } from '../lib/format';
 import { PaystackModal } from '../components/PaystackModal';
 import { uid } from '../lib/format';
 
-interface Line { drug: Drug; qty: number; price: number }
+interface Line { drug: Drug; qty: number; price: number; d: Disc }
+interface Svc { key: string; service_id?: string; description: string; price: number; qty: number; d: Disc }
+
+/** A small "discount" box with a ₦ / % switch. */
+function DiscInput({ d, onChange, label }: { d: Disc; onChange: (d: Disc) => void; label: string }) {
+  return (
+    <span className="inline-flex items-center overflow-hidden rounded-md border border-line bg-surface text-xs">
+      <input aria-label={label} inputMode="decimal" placeholder="Disc." className="h-7 w-14 bg-transparent px-1.5 text-right tnum outline-none" value={d.value} onChange={(e) => onChange({ ...d, value: e.target.value.replace(/[^\d.]/g, '') })} />
+      <button type="button" aria-label="Switch between naira and percent" title="Naira or percent" className="h-7 w-7 border-l border-line bg-surface2 font-semibold hover:bg-line" onClick={() => onChange({ ...d, mode: d.mode === 'pct' ? 'amt' : 'pct' })}>{d.mode === 'pct' ? '%' : '₦'}</button>
+    </span>
+  );
+}
 interface Pay { method: PayMethod; amount: string; reference: string }   // for Paystack, `reference` is set once the server confirmed the payment
 const BASE_METHODS: PayMethod[] = ['cash', 'transfer', 'pos_terminal'];
 
@@ -30,7 +45,10 @@ export default function POS() {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 120);
   const [cart, setCart] = useState<Line[]>([]);
-  const [discount, setDiscount] = useState('');
+  const [invDisc, setInvDisc] = useState<Disc>(noDisc());
+  const [svcs, setSvcs] = useState<Svc[]>([]);
+  const [svcOpen, setSvcOpen] = useState(false);
+  const [printNo, setPrintNo] = useState<string | null>(null);
   const [customer, setCustomer] = useState('');
   const [pays, setPays] = useState<Pay[]>([{ method: 'cash', amount: '', reference: '' }]);
   const [saving, setSaving] = useState(false);
@@ -72,9 +90,12 @@ export default function POS() {
     return list.filter((d) => d.name.toLowerCase().includes(s) || d.generic_name?.toLowerCase().includes(s) || d.barcode === dq.trim() || d.nafdac_number?.toLowerCase() === s).slice(0, 40);
   }, [drugs, dq]);
 
-  const subtotal = cart.reduce((s, l) => s + l.qty * l.price, 0);
-  const disc = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
-  const total = subtotal - disc;
+  const T = totalsOf([...cart.map((l) => ({ gross: l.qty * l.price, d: l.d })), ...svcs.map((v) => ({ gross: v.qty * v.price, d: v.d }))], invDisc);
+  const { gross: subtotal, total } = T;
+  const pol = policyFor(profile?.role, settings);
+  const discProblem = discountProblem(T, pol);
+  const canEditSvcPrice = canEditPrice;
+  const hasLines = cart.length > 0 || svcs.length > 0;
   // a single untouched cash line means "exact cash"
   const autoFill = pays.length === 1 && pays[0].method === 'cash' && pays[0].amount === '';
   const paid = autoFill ? total : pays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
@@ -91,7 +112,7 @@ export default function POS() {
         return c.map((l) => (l.drug.id === d.id ? { ...l, qty: l.qty + 1 } : l));
       }
       if (have < 1) { toast(`${d.name} is out of stock.`, 'error'); return c; }
-      return [...c, { drug: d, qty: 1, price: d.selling_price }];
+      return [...c, { drug: d, qty: 1, price: d.selling_price, d: noDisc() }];
     });
   };
   const setQty = (id: string, qty: number) => {
@@ -141,7 +162,7 @@ export default function POS() {
       const qty = Math.min(l.qty, have);
       if (qty < 1) { short.push(d.name); return; }
       if (qty < l.qty) short.push(`${d.name} (only ${have})`);
-      lines.push({ drug: d, qty, price: d.selling_price });
+      lines.push({ drug: d, qty, price: d.selling_price, d: noDisc() });
     });
     setCart(lines);
     if (p.customer) setCustomer(p.customer);
@@ -150,29 +171,33 @@ export default function POS() {
   }, [drugs, batches]);
 
   const hold = async () => {
-    if (!cart.length) return;
-    const h: HeldCart = { id: uid(), at: new Date().toISOString(), customer: customer.trim(), lines: cart.map((l) => ({ drug_id: l.drug.id, qty: l.qty, price: l.price })) };
+    if (!hasLines) return;
+    const h: HeldCart = { id: uid(), at: new Date().toISOString(), customer: customer.trim(), lines: cart.map((l) => ({ drug_id: l.drug.id, qty: l.qty, price: l.price, d: l.d })),
+      svcs: svcs.map((v) => ({ service_id: v.service_id, description: v.description, price: v.price, qty: v.qty, d: v.d })), inv: invDisc };
     await putHeld([h, ...(await getHeld())]);
-    setCart([]); setDiscount(''); setCustomer(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setInvoiceCtx(null);
+    setCart([]); setSvcs([]); setInvDisc(noDisc()); setCustomer(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setInvoiceCtx(null);
     toast('Sale put on hold. Serve the next customer, then resume it from "Held".', 'info');
   };
   const resume = async (h: HeldCart) => {
-    if (cart.length) return toast('Finish or hold the current sale first.', 'error');
+    if (hasLines) return toast('Finish or hold the current sale first.', 'error');
     const lines: Line[] = [];
     h.lines.forEach((l) => {
       const d = (drugs ?? []).find((x) => x.id === l.drug_id);
       if (!d) return;
       const qty = Math.min(l.qty, availableFromBatches(batches ?? [], d.id));
-      if (qty > 0) lines.push({ drug: d, qty, price: l.price });
+      if (qty > 0) lines.push({ drug: d, qty, price: l.price, d: l.d ?? noDisc() });
     });
     await putHeld((await getHeld()).filter((x) => x.id !== h.id));
     setCart(lines); setCustomer(h.customer); setHeldOpen(false);
+    setSvcs((h.svcs ?? []).map((v) => ({ key: uid(), service_id: v.service_id, description: v.description, price: v.price, qty: v.qty, d: v.d ?? noDisc() })));
+    setInvDisc(h.inv ?? noDisc());
     if (lines.length < h.lines.length) toast('Some items are no longer fully in stock and were adjusted.', 'info');
   };
   const dropHeld = async (id: string) => { await putHeld((await getHeld()).filter((x) => x.id !== id)); };
 
   const validate = (): string | null => {
-    if (!cart.length) return 'Add at least one item.';
+    if (!hasLines) return 'Add at least one item or service.';
+    if (discProblem) return discProblem;
     if (!profile?.branch_id) return 'Your account has no branch assigned. Ask an administrator.';
     if (paid < total) return `Payment is short by ${money(total - paid)}.`;
     for (const p of pays) {
@@ -196,8 +221,9 @@ export default function POS() {
         cashier_id: profile!.id,
         customer_name: customer.trim() || undefined,
         notes: invoiceCtx ? `Invoice ${invoiceCtx.no}` : undefined,
-        items: cart.map((l) => ({ drug_id: l.drug.id, name: l.drug.name, quantity: l.qty, unit_price: l.price })),
-        discount: disc,
+        items: cart.map((l) => ({ drug_id: l.drug.id, name: l.drug.name, quantity: l.qty, unit_price: l.price, discount: discAmt(l.qty * l.price, l.d) })),
+        services: svcs.map((v) => ({ service_id: v.service_id, description: v.description, quantity: v.qty, unit_price: v.price, discount: discAmt(v.qty * v.price, v.d) })),
+        discount: T.invDisc,
         payments,
       });
       setDone(sale);
@@ -206,7 +232,7 @@ export default function POS() {
         if (r.error) toast(`Sale saved, but the wish list could not be updated: ${r.error}`, 'error');
       }
       setInvoiceCtx(null);
-      setCart([]); setDiscount(''); setCustomer(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setQ('');
+      setCart([]); setSvcs([]); setInvDisc(noDisc()); setCustomer(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setQ('');
       syncAll(profile!.branch_id); // background upload
     } catch (e: any) {
       toast(e.message || 'Could not save the sale.', 'error');
@@ -216,7 +242,7 @@ export default function POS() {
   };
 
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!saving && cart.length) complete(); } };
+    const h = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!saving && hasLines) complete(); } };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   });
@@ -266,13 +292,13 @@ export default function POS() {
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="font-semibold">Current sale{invoiceCtx && <span className="ml-2 text-xs font-normal text-brand">{invoiceCtx.no}</span>}</h2>
           <div className="flex items-center gap-3">
-            {cart.length > 0 && <button className="flex items-center gap-1 text-xs text-muted hover:text-fg" onClick={hold} title="Park this sale and serve the next customer"><PauseCircle size={14} />Hold</button>}
+            {hasLines && <button className="flex items-center gap-1 text-xs text-muted hover:text-fg" onClick={hold} title="Park this sale and serve the next customer"><PauseCircle size={14} />Hold</button>}
             {held.length > 0 && <button className="flex items-center gap-1 text-xs font-medium text-brand" onClick={() => setHeldOpen(true)}><Clock3 size={14} />Held ({held.length})</button>}
-            {cart.length > 0 && <button className="text-xs text-muted hover:text-bad" onClick={() => { setCart([]); setInvoiceCtx(null); }}>Clear</button>}
+            {hasLines && <button className="text-xs text-muted hover:text-bad" onClick={() => { setCart([]); setSvcs([]); setInvDisc(noDisc()); setInvoiceCtx(null); }}>Clear</button>}
           </div>
         </div>
         <div className="max-h-[38vh] overflow-y-auto">
-          {!cart.length && <Empty title="Cart is empty" hint="Search or scan a product to begin." />}
+          {!hasLines && <Empty title="Cart is empty" hint="Search or scan a product, or add a service charge." />}
           <ul className="divide-y divide-line">
             {cart.map((l) => (
               <li key={l.drug.id} className={`px-4 py-2.5 ${flashId === l.drug.id ? 'anim-flash' : ''}`}>
@@ -293,22 +319,48 @@ export default function POS() {
                       ? <input aria-label="Unit price" inputMode="decimal" className="h-8 w-20 rounded-md border border-line bg-surface px-2 text-right" value={l.price}
                           onChange={(e) => setCart((c) => c.map((x) => (x.drug.id === l.drug.id ? { ...x, price: Math.max(0, Number(e.target.value) || 0) } : x)))} />
                       : <span className="text-muted">{money(l.price)}</span>}
-                    <span className="w-20 text-right font-semibold">{money(l.qty * l.price)}</span>
+                    <span className="w-20 text-right font-semibold">{money(l.qty * l.price - discAmt(l.qty * l.price, l.d))}</span>
                   </div>
                 </div>
+                {pol.allowed && <div className="mt-1 flex items-center justify-end gap-2 text-xs text-muted"><span>Discount</span><DiscInput label={`Discount for ${l.drug.name}`} d={l.d} onChange={(d) => setCart((c) => c.map((x) => (x.drug.id === l.drug.id ? { ...x, d } : x)))} />{discAmt(l.qty * l.price, l.d) > 0 && <span className="tnum text-ok">−{money(discAmt(l.qty * l.price, l.d))}</span>}</div>}
+              </li>
+            ))}
+            {svcs.map((v) => (
+              <li key={v.key} className="bg-brand/[0.03] px-4 py-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-medium leading-snug"><span className="mr-1.5 rounded bg-brand/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-brand">Service</span>{v.description}</p>
+                  <button aria-label={`Remove ${v.description}`} onClick={() => setSvcs((a) => a.filter((x) => x.key !== v.key))} className="text-muted hover:text-bad"><Trash2 size={15} /></button>
+                </div>
+                <div className="mt-1.5 flex items-center justify-between">
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" aria-label="Fewer units" onClick={() => setSvcs((a) => a.flatMap((x) => (x.key === v.key ? (x.qty > 1 ? [{ ...x, qty: x.qty - 1 }] : []) : [x])))}><Minus size={14} /></Button>
+                    <span className="w-12 text-center text-sm tnum">{v.qty}</span>
+                    <Button size="sm" aria-label="More units" onClick={() => setSvcs((a) => a.map((x) => (x.key === v.key ? { ...x, qty: x.qty + 1 } : x)))}><Plus size={14} /></Button>
+                  </div>
+                  <div className="flex items-center gap-2 text-sm tnum">
+                    {canEditSvcPrice
+                      ? <input aria-label="Service unit cost" inputMode="decimal" className="h-8 w-20 rounded-md border border-line bg-surface px-2 text-right" value={v.price} onChange={(e) => setSvcs((a) => a.map((x) => (x.key === v.key ? { ...x, price: Math.max(0, Number(e.target.value) || 0) } : x)))} />
+                      : <span className="text-muted">{money(v.price)}</span>}
+                    <span className="w-20 text-right font-semibold">{money(v.qty * v.price - discAmt(v.qty * v.price, v.d))}</span>
+                  </div>
+                </div>
+                {pol.allowed && <div className="mt-1 flex items-center justify-end gap-2 text-xs text-muted"><span>Discount</span><DiscInput label={`Discount for ${v.description}`} d={v.d} onChange={(d) => setSvcs((a) => a.map((x) => (x.key === v.key ? { ...x, d } : x)))} />{discAmt(v.qty * v.price, v.d) > 0 && <span className="tnum text-ok">−{money(discAmt(v.qty * v.price, v.d))}</span>}</div>}
               </li>
             ))}
           </ul>
         </div>
 
         <div className="space-y-3 border-t border-line p-4">
-          <div className="grid grid-cols-2 gap-2">
-            <Input placeholder="Customer (optional)" value={customer} onChange={(e) => setCustomer(e.target.value)} />
-            <Input inputMode="decimal" placeholder="Discount" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/[^\d.]/g, ''))} />
+          <div className="flex items-center gap-2">
+            <Input className="flex-1" placeholder="Customer (optional)" value={customer} onChange={(e) => setCustomer(e.target.value)} />
+            <Button size="sm" onClick={() => setSvcOpen(true)} title="Add a service charge to this invoice"><Wrench size={14} />Service</Button>
           </div>
+          {pol.allowed && <div className="flex items-center justify-between text-sm"><span className="text-muted">Invoice discount{profile?.role !== 'admin' ? ` (up to ${pol.max_pct}%)` : ''}</span><DiscInput label="Invoice discount" d={invDisc} onChange={setInvDisc} /></div>}
+          {discProblem && <p role="alert" className="rounded-md bg-badsoft px-2 py-1.5 text-xs text-bad">{discProblem}</p>}
           <div className="space-y-1 text-sm tnum">
             <div className="flex justify-between text-muted"><span>Subtotal</span><span>{money(subtotal)}</span></div>
-            {disc > 0 && <div className="flex justify-between text-muted"><span>Discount</span><span>-{money(disc)}</span></div>}
+            {T.lineDisc > 0 && <div className="flex justify-between text-muted"><span>Item discounts</span><span>-{money(T.lineDisc)}</span></div>}
+            {T.invDisc > 0 && <div className="flex justify-between text-muted"><span>Invoice discount</span><span>-{money(T.invDisc)}</span></div>}
             <div className="flex justify-between text-lg font-semibold"><span>Total</span><span>{money(total)}</span></div>
           </div>
 
@@ -340,13 +392,14 @@ export default function POS() {
           </div>
 
           {!autoFill && <div className="flex justify-between text-sm tnum"><span className="text-muted">{due > 0 ? 'Still due' : 'Change'}</span><span className={due > 0 ? 'font-semibold text-bad' : 'font-semibold text-ok'}>{money(due > 0 ? due : change)}</span></div>}
-          <Button variant="primary" size="lg" className="w-full" loading={saving} disabled={!cart.length} onClick={complete}>Complete sale · {money(total)}</Button>
+          <Button variant="primary" size="lg" className="w-full" loading={saving} disabled={!hasLines || !!discProblem} onClick={complete}>Complete sale · {money(total)}</Button>
+          <Button className="w-full" disabled={!hasLines} onClick={async () => { setPrintNo(await nextInvoiceNo()); setTimeout(() => window.print(), 120); }}><Printer size={16} />Print invoice (before payment)</Button>
           <p className="text-center text-[11px] text-muted">Ctrl + Enter to complete · Transfer / POS payments are verified later against the bank statement</p>
         </div>
       </Card>
-      {cart.length > 0 && (
+      {hasLines && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-surface px-4 py-3 shadow-card lg:hidden no-print">
-          <div><p className="text-xs text-muted">{cart.reduce((s, l) => s + l.qty, 0)} item(s)</p><p className="text-lg font-semibold tnum">{money(total)}</p></div>
+          <div><p className="text-xs text-muted">{cart.reduce((s, l) => s + l.qty, 0) + svcs.length} item(s)</p><p className="text-lg font-semibold tnum">{money(total)}</p></div>
           <Button variant="primary" size="lg" onClick={() => cartRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Review &amp; pay</Button>
         </div>
       )}
@@ -368,6 +421,28 @@ export default function POS() {
           )}
         </Modal>
       )}
+      {svcOpen && <ServicePicker canManage={canEditPrice} onClose={() => setSvcOpen(false)} onPick={(v) => setSvcs((a) => [...a, { key: uid(), service_id: v.service_id, description: v.description, price: v.price, qty: v.qty, d: noDisc() }])} />}
+      {printNo && createPortal(
+        <div className="printable print-only bg-white p-8 text-black">
+          <h1 className="text-xl font-bold">{settings.business_name ?? 'AkaaPharmacy'}</h1>
+          {settings.business_address && <p>{settings.business_address}</p>}
+          <h2 className="mt-4 text-lg font-semibold">INVOICE {printNo}</h2>
+          <p>Date: {fmtDate(todayISO())}{customer ? ` · Customer: ${customer}` : ''}</p>
+          <table className="mt-4 w-full border-collapse text-sm">
+            <thead><tr className="border-b border-black text-left"><th className="py-1">Description</th><th>Qty</th><th>Unit price</th><th>Discount</th><th className="text-right">Amount</th></tr></thead>
+            <tbody>
+              {cart.map((l) => <tr key={l.drug.id} className="border-b border-gray-300"><td className="py-1">{l.drug.name}</td><td>{l.qty}</td><td>{money(l.price)}</td><td>{discAmt(l.qty * l.price, l.d) ? money(discAmt(l.qty * l.price, l.d)) : '—'}</td><td className="text-right">{money(l.qty * l.price - discAmt(l.qty * l.price, l.d))}</td></tr>)}
+              {svcs.map((v) => <tr key={v.key} className="border-b border-gray-300"><td className="py-1">{v.description} <span className="text-xs">(service)</span></td><td>{v.qty}</td><td>{money(v.price)}</td><td>{discAmt(v.qty * v.price, v.d) ? money(discAmt(v.qty * v.price, v.d)) : '—'}</td><td className="text-right">{money(v.qty * v.price - discAmt(v.qty * v.price, v.d))}</td></tr>)}
+            </tbody>
+          </table>
+          <div className="mt-3 text-right text-sm">
+            <p>Subtotal: {money(subtotal)}</p>
+            {T.lineDisc > 0 && <p>Item discounts: -{money(T.lineDisc)}</p>}
+            {T.invDisc > 0 && <p>Invoice discount: -{money(T.invDisc)}</p>}
+            <p className="text-lg font-bold">Total: {money(total)}</p>
+          </div>
+          <p className="mt-4 text-xs">This invoice does not reserve stock. Prices and availability are as at the time of printing.</p>
+        </div>, document.body)}
       {done && <ReceiptModal sale={done} onClose={() => { setDone(null); searchRef.current?.focus(); }} />}
     </div>
   );

@@ -28,7 +28,12 @@ export function takePrefill(): PosPrefill | null {
 }
 
 /** Carts put on hold at the counter ("park this customer, serve the next one"). Stored on the device, so it works offline. */
-export interface HeldCart { id: string; at: string; customer: string; lines: { drug_id: string; qty: number; price: number }[] }
+export interface HeldCart {
+  id: string; at: string; customer: string;
+  lines: { drug_id: string; qty: number; price: number; d?: { mode: 'amt' | 'pct'; value: string } }[];
+  svcs?: { service_id?: string; description: string; price: number; qty: number; d?: { mode: 'amt' | 'pct'; value: string } }[];
+  inv?: { mode: 'amt' | 'pct'; value: string };
+}
 const HELD = 'held_carts';
 export const getHeld = async () => (await getMeta<HeldCart[]>(HELD)) ?? [];
 export const putHeld = (list: HeldCart[]) => setMeta(HELD, list);

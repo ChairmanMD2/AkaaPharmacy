@@ -47,7 +47,11 @@ export interface PendingSale {
   cashier_id?: string;
   customer_name?: string;
   notes?: string;
-  items: { drug_id: string; name: string; quantity: number; unit_price: number }[];
+  items: { drug_id: string; name: string; quantity: number; unit_price: number; discount?: number }[];
+  /** Service charges on the invoice (consultation, injection, delivery…). */
+  services?: { service_id?: string; description: string; quantity: number; unit_price: number; discount?: number }[];
+  /** Sum of the per-line discounts (naira). `discount` below is the invoice-level discount. */
+  line_discount?: number;
   discount: number;
   subtotal: number;
   total: number;

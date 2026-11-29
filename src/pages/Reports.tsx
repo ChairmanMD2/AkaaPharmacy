@@ -7,8 +7,10 @@ import { downloadCSV, fmtDate, money, num, todayISO } from '../lib/format';
 import { PAY_LABEL, type PayMethod } from '../lib/types';
 import { Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Spinner, Stat, Table, Td } from '../components/ui';
 import { useAuth } from '../lib/auth';
+import { Tabs } from '../components/ui';
+import { ExpiryReport, InventoryReport, LowStockReport, OutOfStockReport, SalesPerformance, StaffPerformance, StockHistory, StockPerformance, WorkShiftReport } from './reports/ReportTabs';
 
-export default function Reports() {
+function SummaryTab() {
   const { profile } = useAuth();
   const waitingN = useWaitingSales().length;
   const [from, setFrom] = useState(todayISO().slice(0, 8) + '01');
@@ -50,7 +52,7 @@ export default function Reports() {
   return (
     <>
       {waitingN > 0 && <p className="mb-3 rounded-lg bg-warnsoft p-2.5 text-sm text-warn">{waitingN} sale(s) made on this device have not been uploaded yet, so they are not in these figures. They will be included automatically once they upload.</p>}
-      <PageHeader title="Reports" subtitle="Sales summary for a period" actions={<Button onClick={exportCSV} disabled={!d}><Download size={16} />Export CSV</Button>} />
+      <PageHeader title="Summary and profit" subtitle="Sales, refunds, expenses and profit for a period" actions={<Button onClick={exportCSV} disabled={!d}><Download size={16} />Export CSV</Button>} />
       <Card className="mb-4 flex flex-wrap items-end gap-3 p-4">
         <Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field label="To"><Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
@@ -90,6 +92,30 @@ export default function Reports() {
           </div>
         </>
       )}
+    </>
+  );
+}
+
+type Tab = 'summary' | 'sales' | 'staff' | 'shifts' | 'stockperf' | 'stockhist' | 'inventory' | 'expiry' | 'low' | 'out';
+export default function Reports() {
+  const [tab, setTab] = useState<Tab>('sales');
+  return (
+    <>
+      <PageHeader title="Reports" subtitle="Every report can be exported to Excel (CSV) or printed / saved as PDF" />
+      <div className="no-print"><Tabs value={tab} onChange={setTab} tabs={[
+        { id: 'sales', label: 'Sales performance' }, { id: 'staff', label: 'Staff performance' }, { id: 'shifts', label: 'Work shifts' },
+        { id: 'stockperf', label: 'Stock performance' }, { id: 'stockhist', label: 'Stock history' }, { id: 'inventory', label: 'Inventory' },
+        { id: 'expiry', label: 'Expiry list' }, { id: 'low', label: 'Low stock' }, { id: 'out', label: 'Out of stock' }, { id: 'summary', label: 'Summary & profit' }]} /></div>
+      {tab === 'summary' && <SummaryTab />}
+      {tab === 'sales' && <SalesPerformance />}
+      {tab === 'staff' && <StaffPerformance />}
+      {tab === 'shifts' && <WorkShiftReport />}
+      {tab === 'stockperf' && <StockPerformance />}
+      {tab === 'stockhist' && <StockHistory />}
+      {tab === 'inventory' && <InventoryReport />}
+      {tab === 'expiry' && <ExpiryReport />}
+      {tab === 'low' && <LowStockReport />}
+      {tab === 'out' && <OutOfStockReport />}
     </>
   );
 }

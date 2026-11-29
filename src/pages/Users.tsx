@@ -15,7 +15,7 @@ export default function Users() {
   const [edit, setEdit] = useState<any | null>(null);
   const [adding, setAdding] = useState(false);
   const [resetFor, setResetFor] = useState<any | null>(null);
-  const [secret, setSecret] = useState<{ email: string; password: string; created: boolean } | null>(null);
+  const [secret, setSecret] = useState<{ email: string; password: string; created: boolean; role?: Role } | null>(null);
 
   const users = useAsync(async () => {
     const [p, b] = await Promise.all([supabase.from('profiles').select('*').order('created_at'), supabase.from('branches').select('id,name,code').order('name')]);
@@ -34,14 +34,14 @@ export default function Users() {
     const { data, error } = await callAdmin<{ email: string; temp_password: string }>({ action: 'create_user', ...f });
     if (error || !data) return toast(error ?? 'Could not create the user.', 'error');
     setAdding(false); users.reload();
-    setSecret({ email: data.email, password: data.temp_password, created: true });
+    setSecret({ email: data.email, password: data.temp_password, created: true, role: f.role });
   };
 
   const tempPassword = async () => {
     const { data, error } = await callAdmin<{ email: string; temp_password: string }>({ action: 'set_password', user_id: resetFor.id });
     setResetFor(null);
     if (error || !data) return toast(error ?? 'Could not reset the password.', 'error');
-    setSecret({ email: data.email, password: data.temp_password, created: false });
+    setSecret({ email: data.email, password: data.temp_password, created: false, role: resetFor?.role });
   };
 
   const emailReset = async (u: any) => {
@@ -74,6 +74,7 @@ export default function Users() {
           </Table>
         )}
       </Card>
+      <HowToSignIn />
       <p className="mt-3 text-xs text-muted">Temporary passwords always work. Emailed reset links only reach outside addresses after you connect your official email (SMTP) in Supabase.</p>
       {edit && <EditUser user={edit} self={edit.id === profile?.id} branches={users.data?.branches ?? []} onClose={() => setEdit(null)} onSave={save} />}
       {adding && <AddUser branches={users.data?.branches ?? []} onClose={() => setAdding(false)} onCreate={create} />}
@@ -84,18 +85,31 @@ export default function Users() {
   );
 }
 
-function SecretDialog({ email, password, created, onClose }: { email: string; password: string; created: boolean; onClose: () => void }) {
+function SecretDialog({ email, password, created, role, onClose }: { email: string; password: string; created: boolean; role?: Role; onClose: () => void }) {
   const toast = useToast();
+  const origin = window.location.origin;
+  const rider = role === 'rider' || role === 'courier';
+  const message = [
+    'AkaaPharmacy sign-in details',
+    rider ? `Courier app: ${origin}/courier` : `Website: ${origin}`,
+    `Email: ${email}`,
+    `Temporary password: ${password}`,
+    '',
+    'Open the link, sign in with the email and temporary password, then choose your own new password when asked.',
+    rider ? 'Install the courier app: in Chrome tap the ⋮ menu → “Install app” / “Add to Home screen”. Allow location when asked.' : 'On a computer: Chrome or Edge → “Install app” in the address bar.',
+  ].join('\n');
   return (
     <Modal title={created ? 'Account created' : 'Temporary password ready'} onClose={onClose} footer={<Button variant="primary" onClick={onClose}>I have saved it</Button>}>
       <p className="mb-3 text-sm text-muted">Share these details with the user privately (not in a group chat). <b className="text-fg">This password is shown only once.</b> They will be asked to choose their own password at first sign-in.</p>
       <div className="space-y-2 rounded-lg border border-line bg-surface2 p-3 text-sm">
+        <div><span className="text-xs text-muted">{rider ? 'Courier app address' : 'Website'}</span><div className="break-all font-medium">{rider ? `${origin}/courier` : origin}</div></div>
         <div><span className="text-xs text-muted">Email</span><div className="font-medium">{email}</div></div>
         <div><span className="text-xs text-muted">Temporary password</span>
           <div className="flex items-center justify-between gap-2"><code className="select-all text-lg font-semibold tracking-wider">{password}</code>
             <Button size="sm" onClick={async () => { try { await navigator.clipboard.writeText(password); toast('Copied.'); } catch { toast('Copy failed. Select and copy it manually.', 'error'); } }}><Copy size={14} />Copy</Button></div>
         </div>
       </div>
+      <Button className="mt-3 w-full" onClick={async () => { try { await navigator.clipboard.writeText(message); toast('Message copied. Paste it into WhatsApp or SMS to the user.'); } catch { toast('Copy failed.', 'error'); } }}><Copy size={14} />Copy the full message to send them</Button>
     </Modal>
   );
 }
@@ -131,5 +145,26 @@ function EditUser({ user, self, branches, onClose, onSave }: { user: any; self: 
         <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={f.is_active} disabled={self} onChange={(e) => setF({ ...f, is_active: e.target.checked })} />Account is active{self && <span className="text-xs text-muted">(you cannot deactivate yourself)</span>}</label>
       </div>
     </Modal>
+  );
+}
+
+function HowToSignIn() {
+  return (
+    <details className="mt-4 rounded-xl border border-line bg-surface p-4 text-sm">
+      <summary className="cursor-pointer font-semibold">How each person signs in, and what they can do</summary>
+      <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-muted">
+        <li>Click <b className="text-fg">Add user</b>, fill in their name and email, choose their <b className="text-fg">role</b> and <b className="text-fg">branch</b> (a branch is needed to sell or receive stock), then <b className="text-fg">Create account</b>.</li>
+        <li>Copy the message shown and send it to them privately. It has the website, their email and a one-time temporary password.</li>
+        <li>They open the website on <b className="text-fg">their own device</b> (or a private/incognito window on the same computer, or sign out first), sign in with that email and temporary password, then choose a new password.</li>
+        <li>Everyone can work at the same time. Each person sees only the menu for their role, and the system enforces it on the server too.</li>
+      </ol>
+      <ul className="mt-3 grid gap-x-6 gap-y-1 text-muted sm:grid-cols-2">
+        <li><b className="text-fg">Administrator:</b> everything, including Users, Settings and discount permissions.</li>
+        <li><b className="text-fg">Pharmacist:</b> selling, stock, receiving, orders, reports, voids and refunds.</li>
+        <li><b className="text-fg">Cashier:</b> selling, taking payments, wish list, expenses, own cash-up.</li>
+        <li><b className="text-fg">Inventory officer:</b> stock, receiving, packing orders, live tracking.</li>
+        <li><b className="text-fg">Rider / courier:</b> only the Akaa Courier app at <code>/courier</code>.</li>
+      </ul>
+    </details>
   );
 }

@@ -29,6 +29,8 @@ export const handlers: Record<OpType, Handler> = {
     const { error } = await supabase.rpc('add_order_payment', { p_order: p.order_id, p_method: p.method, p_amount: p.amount, p_reference: p.reference ?? null, p_client_id: p.client_id });
     if (error) throw error;
   },
+  'service.add': async (p) => { const { error } = await supabase.from('service_catalog').insert(p.row); asOk(error); },
+  'track.points': async (p) => { const { error } = await supabase.rpc('record_track', { p_job: p.job_id, p_points: p.points }); if (error) throw error; },
   'shift.open': async (p) => { const { error } = await supabase.rpc('open_shift', { p_float: p.float, p_id: p.id, p_opened_at: p.opened_at }); if (error) throw error; },
   'shift.close': async (p) => { const { error } = await supabase.rpc('close_shift', { p_shift: p.id, p_counted: p.counted, p_note: p.note ?? null, p_closed_at: p.closed_at }); if (error) throw error; },
 };

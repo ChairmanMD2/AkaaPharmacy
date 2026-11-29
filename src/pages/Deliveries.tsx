@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { MapPin, Phone } from 'lucide-react';
 import { errMsg, supabase } from '../lib/supabase';
 import { useAsync } from '../lib/hooks';
@@ -21,6 +22,12 @@ export default function Deliveries() {
   const [text, setText] = useState('');
   const [code, setCode] = useState('');
   const [collected, setCollected] = useState('');
+  const [proof, setProof] = useState<any | null>(null);
+  const openProof = async (j: any) => {
+    const { data, error } = await supabase.from('delivery_jobs').select('proof_name,proof_signature,delivered_lat,delivered_lng,delivered_at,collected_amount').eq('id', j.id).single();
+    if (error) return toast(errMsg(error), 'error');
+    setProof({ ...data, recipient: j.recipient_name });
+  };
 
   const jobs = useAsync(async () => {
     const { data, error } = await supabase.from('delivery_jobs').select(COLS).order('assigned_at', { ascending: false }).limit(200);
@@ -59,6 +66,8 @@ export default function Deliveries() {
               <p className="mt-2 text-sm text-muted">{j.items_summary}</p>
               {j.cod_amount > 0 && <p className="mt-2 rounded-md bg-warnsoft px-2 py-1 text-sm text-warn">Collect cash: <b>{money(j.cod_amount)}</b></p>}
               {j.failure_reason && <p className="mt-2 text-sm text-bad">Failed: {j.failure_reason}</p>}
+              {!mine && isActive(j.status) && <Link to="/tracking" className="mt-2 inline-flex items-center gap-1 text-sm text-brand hover:underline"><MapPin size={14} />Watch on the map</Link>}
+              {!mine && j.status === 'delivered' && <Button size="sm" className="mt-2" onClick={() => openProof(j)}>View sign-off</Button>}
               {isActive(j.status) && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {j.status === 'assigned' && <Button size="sm" onClick={() => update(j, 'picked_up')}>Picked up</Button>}
@@ -70,6 +79,17 @@ export default function Deliveries() {
             </Card>
           ))}
         </div>
+      )}
+      {proof && (
+        <Modal title="Delivery sign-off" onClose={() => setProof(null)} footer={<Button onClick={() => setProof(null)}>Close</Button>}>
+          <dl className="mb-3 grid grid-cols-2 gap-3 text-sm">
+            <div><dt className="text-xs text-muted">Received by</dt><dd className="font-medium">{proof.proof_name ?? proof.recipient}</dd></div>
+            <div><dt className="text-xs text-muted">Delivered</dt><dd>{fmtDateTime(proof.delivered_at)}</dd></div>
+            {proof.collected_amount != null && <div><dt className="text-xs text-muted">Cash collected</dt><dd className="tnum">{money(proof.collected_amount)}</dd></div>}
+            {proof.delivered_lat != null && <div><dt className="text-xs text-muted">Where</dt><dd><a className="text-brand hover:underline" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${proof.delivered_lat}&mlon=${proof.delivered_lng}#map=18/${proof.delivered_lat}/${proof.delivered_lng}`}>Open location</a></dd></div>}
+          </dl>
+          {proof.proof_signature ? <img src={proof.proof_signature} alt="Customer signature" className="w-full rounded-lg border border-line bg-white" /> : <p className="text-sm text-muted">No signature was captured for this delivery.</p>}
+        </Modal>
       )}
       {deliver && (
         <Modal title="Confirm delivery" onClose={() => setDeliver(null)} footer={<><Button onClick={() => setDeliver(null)}>Cancel</Button><Button variant="primary" onClick={confirm}>Confirm delivered</Button></>}>
