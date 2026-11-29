@@ -50,6 +50,7 @@ export default function POS() {
   const [svcs, setSvcs] = useState<Svc[]>([]);
   const [svcOpen, setSvcOpen] = useState(false);
   const [printNo, setPrintNo] = useState<string | null>(null);
+  const [receiptRef, setReceiptRef] = useState('');
   const [customer, setCustomer] = useState('');
   const [pays, setPays] = useState<Pay[]>([{ method: 'cash', amount: '', reference: '' }]);
   const [saving, setSaving] = useState(false);
@@ -97,6 +98,7 @@ export default function POS() {
   const discProblem = discountProblem(T, pol);
   const canEditSvcPrice = canEditPrice;
   const hasLines = cart.length > 0 || svcs.length > 0;
+  const needRef = settings.require_receipt_ref !== false && settings.require_receipt_ref !== 'false';
   // a single untouched cash line means "exact cash"
   const autoFill = pays.length === 1 && pays[0].method === 'cash' && pays[0].amount === '';
   const paid = autoFill ? total : pays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
@@ -199,6 +201,7 @@ export default function POS() {
   const validate = (): string | null => {
     if (!hasLines) return 'Add at least one item or service.';
     if (discProblem) return discProblem;
+    if (needRef && !receiptRef.trim()) return 'Enter the receipt number first (the number on the receipt book or invoice).';
     if (!profile?.branch_id) return 'Your account has no branch assigned. Ask an administrator.';
     if (paid < total) return `Payment is short by ${money(total - paid)}.`;
     for (const p of pays) {
@@ -216,10 +219,12 @@ export default function POS() {
     try {
       let payments: PendingSale['payments'] = pays.filter((p) => Number(p.amount) > 0).map((p) => ({ method: p.method, amount: Number(p.amount), reference: p.reference.trim() || undefined }));
       if (autoFill) payments = [{ method: 'cash', amount: total }];
+      if (receiptRef.trim() && (await db.pending_sales.toArray()).some((x) => x.receipt_ref?.toLowerCase() === receiptRef.trim().toLowerCase())) throw new Error('That receipt number has already been used on this device. Check the number and try again.');
       const sale = await saveSaleLocal({
         branch_id: profile!.branch_id!,
         cashier_name: profile!.full_name || 'Staff',
         cashier_id: profile!.id,
+        receipt_ref: receiptRef.trim() || undefined,
         customer_name: customer.trim() || undefined,
         notes: invoiceCtx ? `Invoice ${invoiceCtx.no}` : undefined,
         items: cart.map((l) => ({ drug_id: l.drug.id, name: l.drug.name, quantity: l.qty, unit_price: l.price, discount: discAmt(l.qty * l.price, l.d) })),
@@ -233,7 +238,7 @@ export default function POS() {
         if (r.error) toast(`Sale saved, but the wish list could not be updated: ${r.error}`, 'error');
       }
       setInvoiceCtx(null);
-      setCart([]); setSvcs([]); setInvDisc(noDisc()); setCustomer(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setQ('');
+      setCart([]); setSvcs([]); setInvDisc(noDisc()); setCustomer(''); setReceiptRef(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setQ('');
       syncAll(profile!.branch_id); // background upload
     } catch (e: any) {
       toast(friendly(e?.message || 'Could not save the sale.'), 'error');
@@ -352,6 +357,9 @@ export default function POS() {
         </div>
 
         <div className="space-y-3 border-t border-line p-4">
+          <label className="block text-sm"><span className="mb-1 block font-medium">Receipt number{needRef ? ' *' : ''}</span>
+            <Input aria-label="Receipt number" data-scan-ignore placeholder="Number on the receipt book / invoice" value={receiptRef} maxLength={60} onChange={(e) => setReceiptRef(e.target.value)} />
+          </label>
           <div className="flex items-center gap-2">
             <Input className="flex-1" placeholder="Customer (optional)" value={customer} onChange={(e) => setCustomer(e.target.value)} />
             <Button size="sm" onClick={() => setSvcOpen(true)} title="Add a service charge to this invoice"><Wrench size={14} />Service</Button>
@@ -393,7 +401,7 @@ export default function POS() {
           </div>
 
           {!autoFill && <div className="flex justify-between text-sm tnum"><span className="text-muted">{due > 0 ? 'Still due' : 'Change'}</span><span className={due > 0 ? 'font-semibold text-bad' : 'font-semibold text-ok'}>{money(due > 0 ? due : change)}</span></div>}
-          <Button variant="primary" size="lg" className="w-full" loading={saving} disabled={!hasLines || !!discProblem} onClick={complete}>Complete sale · {money(total)}</Button>
+          <Button variant="primary" size="lg" className="w-full" loading={saving} disabled={!hasLines || !!discProblem || (needRef && !receiptRef.trim())} onClick={complete}>Complete sale · {money(total)}</Button>
           <Button className="w-full" disabled={!hasLines} onClick={async () => { setPrintNo(await nextInvoiceNo()); setTimeout(() => window.print(), 120); }}><Printer size={16} />Print invoice (before payment)</Button>
           <p className="text-center text-[11px] text-muted">Ctrl + Enter to complete · Transfer / POS payments are verified later against the bank statement</p>
         </div>

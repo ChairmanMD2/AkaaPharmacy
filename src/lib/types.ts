@@ -45,6 +45,8 @@ export interface PendingSale {
   created_at: string;
   cashier_name: string;
   cashier_id?: string;
+  /** The number on the receipt / invoice book the attendant typed at the till. */
+  receipt_ref?: string;
   customer_name?: string;
   notes?: string;
   items: { drug_id: string; name: string; quantity: number; unit_price: number; discount?: number }[];

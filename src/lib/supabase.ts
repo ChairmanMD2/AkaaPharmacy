@@ -24,6 +24,7 @@ export function friendly(raw: string, code?: string): string {
   const m = String(raw ?? '').trim();
   if (!m) return 'Something went wrong. Please try again.';
   if (/failed to fetch|networkerror|network request failed|load failed|fetch failed|timeout|timed out/i.test(m)) return 'No connection right now. This action needs the internet; try again when you are back online.';
+  if (/SYSTEM_PAUSED/.test(m)) return 'The system is paused for maintenance. Your work is saved on this device and will upload when it resumes.';
   if (/invalid login credentials/i.test(m)) return 'Incorrect email or password.';
   if (/jwt|token (is )?(expired|invalid)|refresh token|session (has )?(expired|not found)|not authenticated|auth session missing/i.test(m)) return 'Your session has ended. Please sign in again.';
   if (/not authori[sz]ed|permission denied|row-level security|row level security|violates row|insufficient privilege|42501|forbidden/i.test(m) || code === '42501') return 'You do not have permission to do that.';

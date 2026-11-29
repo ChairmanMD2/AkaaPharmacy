@@ -49,6 +49,15 @@ These limits are enforced in the database (row-level security and checked functi
 | Expenses | S/No., description, unit cost, quantity, auto total; month / date-range reports, CSV, print. |
 | Reports, Users, Settings | Sales summary and admin-only profit; staff roles; business details, Paystack switch, printing help. |
 
+## Administrator controls
+
+* **Accounts (Users):** the administrator can **suspend** (blocks sign-in and signs the person out on every device at once, reversible), **reactivate**, **sign a person out everywhere**, and **delete** an account. Deleting needs the administrator's **password again** plus typing the person's email. A person who already has sales, deliveries or stock entries on record cannot be erased (those records must be kept), so their account is **closed** instead. The last active administrator can never be suspended or deleted, and nobody can do this to their own account. The Users list shows each person's **last sign-in**.
+* **System page (administrator only):** server status and uptime, data and file sizes, connections, today's sales and open orders, sign-ins and wrong passwords in the last 24 hours, and a **connection speed test** (time to reach the server, the database and the sign-in service, plus this device's network type). It also has the **activity log** (who did what and when, exportable) and:
+  * **Pause the system:** with the administrator's password, everyone except administrators is locked out **at the database level**. Staff see a notice and can keep selling; their sales are saved on the device and upload by themselves when the system is resumed. Nothing is lost.
+  * **Sign everyone else out** (password required).
+* **Starting or stopping the hosting server itself** (the Supabase project) cannot be done from inside the software: it needs a high-privilege key that must never be stored in an app, and a stopped server cannot restart itself. It is done by technical support from the hosting dashboard. **Pause the system** is the safe in-app equivalent for planned maintenance.
+* **Receipt number at the till:** by default the attendant must type the number from the receipt book / invoice before a sale can be completed and printed (switch under Settings → Receipt numbers at the till). It is printed on the receipt, searchable under Sales, and a number used twice is flagged for review.
+
 ## Security
 
 What is enforced **on the server** (not just hidden in the screens):

@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  define: { __APP_BUILD__: JSON.stringify({ at: new Date().toISOString(), commit: (process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7) }) },
   plugins: [
     react(),
     tailwindcss(),
