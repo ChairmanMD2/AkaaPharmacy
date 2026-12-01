@@ -31,5 +31,5 @@ async function restore(directory) {
 }
 
 await restore(payloadRoot);
-if (restored !== 19) throw new Error(`Expected 19 source files, restored ${restored}`);
+if (restored !== 20) throw new Error(`Expected 20 source files, restored ${restored}`);
 console.log(`Restored ${restored} source files from the committed deployment payload.`);
