@@ -86,5 +86,5 @@ try {
 } catch (error) {
   if (error?.code !== 'ENOENT') throw error;
 }
-if (restored !== 21) throw new Error(`Expected 21 source files, restored ${restored}`);
-console.log(`Restored ${restored} source files and applied the AKAA PHARMACY customer storefront patch.`);
+if (restored !== 23) throw new Error(`Expected 23 source files, restored ${restored}`);
+console.log(`Restored ${restored} source files, including the customer migrations, and applied the AKAA PHARMACY storefront patch.`);
