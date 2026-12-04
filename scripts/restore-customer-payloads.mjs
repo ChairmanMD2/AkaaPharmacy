@@ -30,24 +30,26 @@ async function restore(directory) {
     }
     if (!entry.isFile()) continue;
 
-    // CustomerShop is split into small text blobs to keep Git transport safe.
-    // Reassemble the six base64 parts and restore the exact same .tsx source.
-    if (entry.name.endsWith('.gz.b64.6')) {
-      const partPrefix = file.slice(0, -1);
-      const parts = await Promise.all(
-        Array.from({ length: 6 }, (_, index) => readFile(`${partPrefix}${index + 1}`, 'utf8'))
-      );
+    if (entry.name.endsWith('.gz.b64.12')) {
+      const prefix = file.slice(0, -'.b64.12'.length);
+      const names = [
+        ...Array.from({ length: 9 }, (_, index) => `${prefix}.b64.${index + 1}`),
+        `${prefix}.b64.10a`,
+        `${prefix}.b64.10b`,
+        `${prefix}.b64.11`,
+        `${prefix}.b64.12`,
+      ];
+      const parts = await Promise.all(names.map(name => readFile(name, 'utf8')));
       const encoded = parts.join('');
       if (encoded.length !== 20628 || encoded.length % 4 !== 0) {
-        throw new Error('CustomerShop source payload is incomplete or corrupt');
+        throw new Error(`CustomerShop source payload is incomplete or corrupt (${encoded.length} chars)`);
       }
-      const relative = path.relative(payloadRoot, file).replace(/\.gz\.b64\.6$/, '');
+      const relative = path.relative(payloadRoot, file).replace(/\.gz\.b64\.12$/, '');
       await restorePayload(file, relative, Buffer.from(encoded, 'base64'));
       continue;
     }
 
-    // Numbered text parts are consumed only by the final .6 part above.
-    if (/\.gz\.b64\.\d+$/.test(entry.name)) continue;
+    if (/\.gz\.b64\./.test(entry.name)) continue;
     if (!entry.name.endsWith('.gz')) continue;
 
     const relative = path.relative(payloadRoot, file).slice(0, -3);
