@@ -30,7 +30,24 @@ async function restore(directory) {
     }
     if (!entry.isFile()) continue;
 
+    if (entry.name.endsWith('.gz.b64')) {
+      const relative = path.relative(payloadRoot, file).replace(/\.gz\.b64$/, '');
+      const encoded = await readFile(file, 'utf8');
+      if (!encoded.length || encoded.length % 4 !== 0) {
+        throw new Error(`Compressed source payload is incomplete or corrupt: ${relative}`);
+      }
+      await restorePayload(file, relative, Buffer.from(encoded, 'base64'));
+      continue;
+    }
+
     if (entry.name.endsWith('.gz.b64.12')) {
+      const prefix = file.slice(0, -'.b64.12'.length);
+      try {
+        await readFile(`${prefix}.b64`, 'utf8');
+        continue;
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw error;
+      }
       const prefix = file.slice(0, -'.b64.12'.length);
       const names = [
         ...Array.from({ length: 9 }, (_, index) => `${prefix}.b64.${index + 1}`),
