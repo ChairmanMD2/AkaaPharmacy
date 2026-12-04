@@ -75,6 +75,7 @@ async function restore(directory) {
 }
 
 await restore(payloadRoot);
+await import('../src/pages/finish-customer-shop.mjs');
 const shopManifestPath = path.join(root, 'public/shop.webmanifest');
 try {
   const shopManifest = JSON.parse(await readFile(shopManifestPath, 'utf8'));
@@ -85,5 +86,5 @@ try {
 } catch (error) {
   if (error?.code !== 'ENOENT') throw error;
 }
-if (restored !== 20) throw new Error(`Expected 20 source files, restored ${restored}`);
-console.log(`Restored ${restored} source files from the committed deployment payload.`);
+if (restored !== 21) throw new Error(`Expected 21 source files, restored ${restored}`);
+console.log(`Restored ${restored} source files and applied the AKAA PHARMACY customer storefront patch.`);
