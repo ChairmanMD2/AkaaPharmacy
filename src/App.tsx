@@ -45,7 +45,7 @@ function Gate() {
         <Card className="max-w-md p-6 text-center">
           <h1 className="text-lg font-semibold">{profile.role === 'customer' ? 'Staff app' : 'Waiting for activation'}</h1>
           <p className="mt-2 text-sm text-muted">
-            {profile.role === 'customer' ? 'This app is for pharmacy staff. The customer storefront is coming soon.' : 'Your account has been created but an administrator has not activated it yet. Please contact your administrator.'}
+            {profile.role === 'customer' ? 'The staff workspace is separate from the customer storefront. Open AKAA PHARMACY Shop to browse medicines, place orders and track deliveries.' : 'Your account has been created but an administrator has not activated it yet. Please contact your administrator.'}
           </p>
           <Button className="mt-4" onClick={signOut}>Sign out</Button>
         </Card>
