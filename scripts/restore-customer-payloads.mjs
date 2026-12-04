@@ -41,9 +41,9 @@ async function restore(directory) {
     }
 
     if (entry.name.endsWith('.gz.b64.12')) {
-      const prefix = file.slice(0, -'.b64.12'.length);
+      const splitPrefix = file.slice(0, -'.b64.12'.length);
       try {
-        await readFile(`${prefix}.b64`, 'utf8');
+        await readFile(`${splitPrefix}.b64`, 'utf8');
         continue;
       } catch (error) {
         if (error?.code !== 'ENOENT') throw error;
@@ -75,5 +75,15 @@ async function restore(directory) {
 }
 
 await restore(payloadRoot);
+const shopManifestPath = path.join(root, 'public/shop.webmanifest');
+try {
+  const shopManifest = JSON.parse(await readFile(shopManifestPath, 'utf8'));
+  shopManifest.name = 'AKAA PHARMACY';
+  shopManifest.short_name = 'AKAA PHARMACY';
+  shopManifest.description = 'Shop medicines and track your orders with AKAA PHARMACY.';
+  await writeFile(shopManifestPath, JSON.stringify(shopManifest, null, 2) + '\n');
+} catch (error) {
+  if (error?.code !== 'ENOENT') throw error;
+}
 if (restored !== 20) throw new Error(`Expected 20 source files, restored ${restored}`);
 console.log(`Restored ${restored} source files from the committed deployment payload.`);
