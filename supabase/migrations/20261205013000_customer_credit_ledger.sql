@@ -337,12 +337,11 @@ declare
   v_sale public.sales;
   v_actor uuid;
   v_remaining numeric(12,2);
-  v_existing numeric(12,2);
 begin
   if new.status <> 'verified' or (tg_op='UPDATE' and old.status='verified') or new.sale_id is null then
     return new;
   end if;
-  select s.* into v_sale from public.sales s where s.id=new.sale_id and s.status='completed';
+  select s.* into v_sale from public.sales s where s.id=new.sale_id;
   if not found then return new; end if;
   select a.* into v_account
     from public.customer_credit_ledger l
@@ -356,10 +355,6 @@ begin
     join public.payments p on p.id=l.payment_id
     where p.sale_id=new.sale_id;
   v_remaining := coalesce(v_remaining,v_sale.total);
-  select coalesce(sum(l.credit),0) into v_existing
-    from public.customer_credit_ledger l
-    join public.payments p on p.id=l.payment_id
-    where p.sale_id=new.sale_id;
   if v_remaining > 0 then
     insert into public.customer_credit_ledger(account_id,branch_id,entry_type,debit,credit,payment_id,reference,description,actor_id)
       values(v_account.id,new.branch_id,'payment',0,least(v_remaining,new.amount),new.id,new.reference,
@@ -601,7 +596,7 @@ begin
   select
     (select count(*) from public.customer_credit_accounts a where a.branch_id=v_branch),
     (select count(*) from public.customer_credit_accounts a where a.branch_id=v_branch and a.is_active),
-    (select coalesce(sum(b.balance),0)::numeric(12,2) from public.customer_credit_balances b where b.branch_id=v_branch),
+    (select coalesce(sum(greatest(b.balance,0)),0)::numeric(12,2) from public.customer_credit_balances b where b.branch_id=v_branch),
     (select count(distinct o.account_id) from public.customer_credit_overdue_sales o where o.branch_id=v_branch),
     (select coalesce(sum(r.amount),0)::numeric(12,2) from public.customer_credit_repayments r where r.branch_id=v_branch and r.status='verified'),
     (select coalesce(sum(l.debit),0)::numeric(12,2) from public.customer_credit_ledger l join public.sales s on s.id=l.sale_id where l.branch_id=v_branch and l.entry_type='sale_charge' and s.status='completed');
