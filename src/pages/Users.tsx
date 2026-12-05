@@ -9,7 +9,7 @@ import { useToast } from '../components/toast';
 import { PasswordConfirm } from '../components/PasswordConfirm';
 import { fmtDateTime } from '../lib/format';
 
-const ASSIGNABLE = (Object.keys(ROLE_LABEL) as Role[]).filter((r) => r !== 'customer');
+const ASSIGNABLE = Object.keys(ROLE_LABEL) as Role[];
 
 export default function Users() {
   const { profile, refreshProfile, sendReset } = useAuth();
@@ -77,7 +77,7 @@ export default function Users() {
 
   return (
     <>
-      <PageHeader title="Users" subtitle="Staff, riders and couriers" actions={<Button variant="primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add user</Button>} />
+      <PageHeader title="Users" subtitle="Staff, customer accounts, riders and couriers" actions={<Button variant="primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add user</Button>} />
       {pendingCount > 0 && <Card className="mb-4 p-3 text-sm"><Badge tone="warn">{pendingCount} waiting for activation</Badge> <span className="text-muted">These accounts exist but cannot sign in to anything until you activate them (Edit).</span></Card>}
       <Card>
         {users.loading && !users.data ? <Spinner /> : users.error ? <ErrorBox message={users.error} onRetry={users.reload} /> : (
