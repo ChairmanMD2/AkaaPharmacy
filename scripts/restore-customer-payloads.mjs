@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const root = process.cwd();
 const payloadRoot = path.join(root, 'deployment-payload');
-const allowedRoots = new Set(['public', 'src', 'supabase']);
+const allowedRoots = new Set(['public', 'src', 'supabase', 'scripts']);
 let restored = 0;
 
 async function restorePayload(file, relative, compressed) {
@@ -87,5 +87,5 @@ try {
 } catch (error) {
   if (error?.code !== 'ENOENT') throw error;
 }
-if (restored !== 23) throw new Error(`Expected 23 source files, restored ${restored}`);
+if (restored !== 24) throw new Error(`Expected 24 source files, restored ${restored}`);
 console.log(`Restored ${restored} source files, including the customer migrations, and applied the AKAA PHARMACY storefront patch.`);
