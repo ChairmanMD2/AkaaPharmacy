@@ -16,7 +16,7 @@ import { CameraButton } from '../components/CameraScanner';
 import { Badge, Button, Card, Drawer, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { useOnline } from '../lib/hooks';
-import { COLS, SAMPLE, normaliseCell, validateRow, type ImpRow } from '../lib/importRows';
+import { COLS, SAMPLE, FIELD_LABELS, buildImportRows, emptyMapping, inferMapping, normaliseCell } from '../lib/importRows';
 
 type Filter = 'all' | 'low' | 'out' | 'expiring' | 'expired';
 
@@ -367,7 +367,7 @@ function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClo
         </label>;
       })}</div>
       <p className="mt-2 text-[11px] text-muted">{mappedCount} of {COLS.length} destination fields mapped · {mappedUnused.length} source column(s) currently unmapped</p>
-      {mappedUnused.length>0&&<p className="mt-1 break-words text-[11px] text-warn">Unmapped source columns: {mappedUnused.join(', ')}. For example, packaging-price columns will remain unimported until they are mapped to a supported database field.</p>}
+      {mappedUnused.length>0&&<p className="mt-1 break-words text-[11px] text-warn">Additional source columns: {mappedUnused.join(', ')}. Their values are preserved in the product's import metadata, but are not used in POS pricing until a dedicated packaging-price workflow is configured.</p>}
       {mapping.name===null&&<p className="mt-2 rounded bg-warnsoft p-2 text-xs text-warn">Map the source item-name column to continue to row preview.</p>}
     </div>}
     {rows&&<><div className="mb-2 flex flex-wrap gap-2"><Badge tone="ok">{good.length.toLocaleString()} ready</Badge>{bad.length>0&&<Badge tone="bad">{bad.length.toLocaleString()} with errors · skipped</Badge>}<Badge tone="info">{rows.length.toLocaleString()} data rows</Badge></div>

@@ -138,6 +138,15 @@ export function buildImportRows(
       const raw = column == null ? '' : normaliseCell(source[column]);
       data[field] = field === 'expiry_date' || field === 'date_received' ? normaliseImportDate(raw) : raw;
     }
+    const usedColumns = new Set(Object.values(mapping).filter((column): column is number => column !== null));
+    const sourceLabels = headerRow ? table[0] : source.map((_, column) => `Column ${column+1}`);
+    const additional: Record<string,string> = {};
+    source.forEach((value,column)=>{
+      const key = normaliseCell(sourceLabels[column]) || `Column ${column+1}`;
+      const cell = normaliseCell(value);
+      if (!usedColumns.has(column) && cell) additional[key] = cell;
+    });
+    if (Object.keys(additional).length) data.additional_fields = JSON.stringify(additional);
     if (Object.values(data).every((value) => !value)) return;
     const row = validateRow(index + firstDataRow + 1, data);
     const productKey = (data.barcode || data.name).trim().toLowerCase().replace(/\s+/g,' ');
