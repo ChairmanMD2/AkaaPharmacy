@@ -92,6 +92,8 @@ function Health() {
               {row('Data stored', mb(Number(s.db_size_bytes)))}
               {row('Files stored (prescriptions)', mb(Number(s.storage_bytes)))}
               {row('Connections in use', `${s.connections} of ${s.max_connections}`)}
+              {row('Configured Server RAM', '4 GB')}
+              <p className="mt-2 text-xs text-muted">Configured capacity supplied for this deployment; this is not a live runtime memory measurement.</p>
             </>
           )}
           <p className="mt-2 text-xs text-muted">Starting or stopping the hosting itself is done by your technical support from the hosting provider. A stopped server cannot restart itself from inside the software, so use <b>Pause the system</b> for planned maintenance.</p>
