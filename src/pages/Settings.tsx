@@ -15,6 +15,9 @@ const KEYS: { key: string; label: string; hint?: string; number?: boolean }[] = 
   { key: 'business_phone', label: 'Phone (printed on receipts)' },
   { key: 'currency_symbol', label: 'Currency symbol' },
   { key: 'default_delivery_fee', label: 'Default delivery fee', number: true },
+  { key: 'bank_name', label: 'Bank name for customer transfers', hint: 'Shown to customers at checkout when they choose bank transfer.' },
+  { key: 'bank_account_name', label: 'Bank account name', hint: 'Enter the exact beneficiary name customers should pay.' },
+  { key: 'bank_account_number', label: 'Bank account number', hint: 'Shown at customer checkout. Check it carefully before saving.' },
   { key: 'expiry_warning_days', label: 'Expiry warning (days)', number: true },
   { key: 'receipt_footer', label: 'Receipt footer message' },
 ];
@@ -67,11 +70,11 @@ export default function Settings() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Business details used on receipts and defaults" />
+      <PageHeader title="Settings" subtitle="Business details, customer bank transfer instructions and payment defaults" />
       {s.loading && !s.data ? <Spinner /> : s.error ? <ErrorBox message={s.error} onRetry={s.reload} /> : (
         <Card className="p-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            {KEYS.map((k) => <Field key={k.key} label={k.label} className={k.key === 'receipt_footer' || k.key === 'business_address' ? 'sm:col-span-2' : ''}><Input value={vals[k.key] ?? ''} inputMode={k.number ? 'decimal' : undefined} onChange={(e) => setVals({ ...vals, [k.key]: e.target.value })} /></Field>)}
+            {KEYS.map((k) => <Field key={k.key} label={k.label} hint={k.hint} className={k.key === 'receipt_footer' || k.key === 'business_address' ? 'sm:col-span-2' : ''}><Input value={vals[k.key] ?? ''} inputMode={k.number ? 'decimal' : undefined} onChange={(e) => setVals({ ...vals, [k.key]: e.target.value })} /></Field>)}
           </div>
           <div className="mt-4 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>Save settings</Button></div>
         </Card>
