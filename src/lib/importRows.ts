@@ -121,7 +121,7 @@ function isRealDate(value: string): boolean {
 
 export function validateRow(n: number, data: Record<string, string>): ImpRow {
   const errors: string[] = [];
-  if (!data.name) errors.push('Item name is required');
+  if (!data.name) errors.push('name is required');
   for (const key of ['cost_price','selling_price','wholesale_price']) {
     if (data[key] && (!Number.isFinite(Number(data[key])) || Number(data[key]) < 0)) errors.push(`${key} must be a finite non-negative number`);
   }
@@ -131,7 +131,7 @@ export function validateRow(n: number, data: Record<string, string>): ImpRow {
   if (data.batch_number) {
     if (!isRealDate(data.expiry_date || '')) errors.push('expiry_date must be a real date (DD/MM/YYYY or YYYY-MM-DD)');
   } else if ((data.quantity && Number(data.quantity) > 0) || data.expiry_date || data.date_received) {
-    errors.push('A batch number is required when positive quantity, expiry or date received is supplied');
+    errors.push('batch_number is required when positive quantity, expiry or date received is supplied');
   }
   if (data.date_received && !isRealDate(data.date_received)) errors.push('date_received must be a real date');
   return { n, data, errors };
