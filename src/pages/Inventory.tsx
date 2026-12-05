@@ -5,7 +5,7 @@ import Papa from 'papaparse';
 import { readSheet } from 'read-excel-file/browser';
 import { Download, FileSpreadsheet, Layers, Pencil, Plus, RefreshCw, ShieldAlert, Truck, Upload } from 'lucide-react';
 import { db } from '../lib/db';
-import { errMsg, supabase } from '../lib/supabase';
+import { errMsg, isNetworkError, supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { availableFromBatches, pullCatalog } from '../lib/sync';

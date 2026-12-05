@@ -279,7 +279,7 @@ export default function POS() {
             discount:T.invDisc,payments,
           });
           const localCreditSale:PendingSale={...localSale,credit_sale:true,credit_account_id:creditCustomer!.account_id!,customer_id:creditCustomer!.customer_id,due_date:creditDueDate};
-          await db.pending_sales.update(localSale.id,{credit_sale:true,credit_account_id:creditCustomer!.account_id,customer_id:creditCustomer!.customer_id,due_date:creditDueDate});
+          await db.pending_sales.update(localSale.id,{credit_sale:true,credit_account_id:creditCustomer!.account_id!,customer_id:creditCustomer!.customer_id,due_date:creditDueDate});
           setDone(localCreditSale);
           setCreditCustomer({...creditCustomer!,balance:Number(creditCustomer!.balance)+requestedCredit});
           if(invoiceCtx?.wishIds.length){const r=await runOrQueue('wish.fulfil',{ids:invoiceCtx.wishIds},'Wish list: mark '+invoiceCtx.wishIds.length+' request(s) fulfilled (invoice '+invoiceCtx.no+')');if(r.error)toast('Sale saved, but the wish list could not be updated: '+r.error,'error');}
