@@ -316,7 +316,7 @@ function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClo
       if(historyError)throw historyError;
       importId=historyId as string;
       for(let i=0;i<good.length;i+=200){
-        const chunk=good.slice(i,i+200).map(row=>({...row.data,_row:row.n}));
+        const chunk=good.slice(i,i+200).map(row=>({...row.data,additional_fields:row.data.additional_fields?JSON.parse(row.data.additional_fields):{},_row:row.n}));
         const {data,error}=await supabase.rpc('import_inventory',{p_branch:branch,p_rows:chunk});
         if(error)throw error;
         total.created+=Number(data.created)||0;

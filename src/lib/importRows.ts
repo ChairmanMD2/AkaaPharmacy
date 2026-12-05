@@ -84,6 +84,10 @@ export function emptyMapping(): ImportMapping {
 export function normaliseImportDate(value: unknown): string {
   const text = normaliseCell(value);
   if (!text) return '';
+  if (/^\d{5}(\.\d+)?$/.test(text)) {
+    const excelDays = Number(text);
+    if (excelDays >= 20000 && excelDays <= 100000) return new Date(Date.UTC(1899,11,30)+excelDays*86400000).toISOString().slice(0,10);
+  }
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
   const numeric = text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
   if (numeric) {
