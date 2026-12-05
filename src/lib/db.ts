@@ -18,7 +18,7 @@ export interface CustomerDraft {
   id:string; user_id:string; created_at:string;
   status:'queued'|'syncing'|'submitted'|'error';
   payload:{customer_phone:string;delivery_address:string;delivery_notes:string;items:{drug_id:string;quantity:number}[]};
-  report?:Blob; reportType?:string; reportName?:string; prescriber?:string;
+  report?:Blob; reportType?:string; reportName?:string; reportNote?:string; prescriber?:string;
   order_id?:string; error?:string;
 }
 
