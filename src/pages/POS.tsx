@@ -153,11 +153,27 @@ export default function POS() {
   useBarcodeScanner(scanned, !done && !heldOpen && payIdx === null);
 
   useEffect(()=>{
-    if(!creditMode||!online||!canRecordCredit||!profile?.branch_id||!creditSearch.trim()){setCreditMatches([]);return;}
+    if(!creditMode||!canRecordCredit||!profile?.branch_id||!creditSearch.trim()){setCreditMatches([]);return;}
     let active=true;
-    supabase.rpc('search_credit_customers',{p_query:creditSearch.trim(),p_branch:profile.branch_id}).then(({data,error})=>{
+    const cacheKey='credit.customers.'+profile.branch_id;
+    if(!online){
+      db.cache.get(cacheKey).then(row=>{
+        if(!active)return;
+        const all=(row?.data||[]) as CreditHit[];
+        const q=creditSearch.trim().toLowerCase();
+        setCreditMatches(all.filter(hit=>[hit.full_name,hit.phone||'',hit.customer_id,hit.account_id||''].join(' ').toLowerCase().includes(q)).slice(0,30));
+      });
+      return()=>{active=false;};
+    }
+    supabase.rpc('search_credit_customers',{p_query:creditSearch.trim(),p_branch:profile.branch_id}).then(async({data,error})=>{
       if(!active)return;
-      if(error)toast(friendly(error.message),'error');else setCreditMatches((data||[]) as CreditHit[]);
+      if(error){toast(friendly(error.message),'error');return;}
+      const hits=(data||[]) as CreditHit[];
+      const old=((await db.cache.get(cacheKey))?.data||[]) as CreditHit[];
+      const merged=new Map(old.map(hit=>[hit.customer_id,hit]));
+      hits.forEach(hit=>merged.set(hit.customer_id,hit));
+      await db.cache.put({key:cacheKey,data:Array.from(merged.values()).slice(-500),at:new Date().toISOString()});
+      if(active)setCreditMatches(hits);
     });
     return()=>{active=false;};
   },[creditMode,online,canRecordCredit,profile?.branch_id,creditSearch]);
@@ -226,10 +242,10 @@ export default function POS() {
     if (!profile?.branch_id) return 'Your account has no branch assigned. Ask an administrator.';
     if (creditMode) {
       if (!canRecordCredit) return 'Only an administrator or pharmacist can authorise a customer credit sale.';
-      if (!online) return 'Credit sales require an active internet connection so the credit limit and stock can be checked safely.';
       if (!creditCustomer?.account_id || !creditCustomer.is_active) return 'Select a customer with an active credit account, or open an account first.';
       if (!creditDueDate) return 'Choose a due date for this credit sale.';
-      if (paid < 0 || !Number.isFinite(paid)) return 'Enter a valid amount paid.';
+      if (paid < 0 || !Number.isFinite(paid) || paid > total) return 'The amount paid cannot exceed the credit sale total.';
+      if (!online && (!(Number(creditCustomer.credit_limit)>0) || !Number.isFinite(Number(creditCustomer.balance)))) return 'This credit account has no cached limit and balance. Connect once to load its approved account details.';
     } else if (paid < total) return `Payment is short by ${money(total - paid)}.`;
     for (const p of pays) {
       if (!(Number(p.amount) > 0)) continue;
@@ -248,6 +264,30 @@ export default function POS() {
       if (autoFill) payments = [{ method: 'cash', amount: total }];
       if (receiptRef.trim() && (await db.pending_sales.toArray()).some((x) => x.receipt_ref?.toLowerCase() === receiptRef.trim().toLowerCase())) throw new Error('That receipt number has already been used on this device. Check the number and try again.');
       if (creditMode) {
+        if(!online){
+          const pendingForAccount=(await db.pending_sales.toArray()).filter(x=>x.credit_sale&&x.credit_account_id===creditCustomer!.account_id&&['pending','syncing','error'].includes(x.status));
+          const provisionalOutstanding=pendingForAccount.reduce((sum,x)=>sum+Math.max(0,x.total-x.payments.reduce((paid,p)=>paid+p.amount,0)),0);
+          const availableCredit=Number(creditCustomer!.credit_limit)-Number(creditCustomer!.balance)-provisionalOutstanding;
+          const requestedCredit=Math.max(0,total-paid);
+          if(requestedCredit>availableCredit)throw new Error('This sale exceeds the locally available credit limit. Connect and refresh the account before continuing.');
+          const localSale=await saveSaleLocal({
+            branch_id:profile!.branch_id!,cashier_name:profile!.full_name||'Staff',cashier_id:profile!.id,
+            receipt_ref:receiptRef.trim()||undefined,customer_name:creditCustomer!.full_name,
+            notes:invoiceCtx?('Invoice '+invoiceCtx.no):undefined,
+            items:cart.map(l=>({drug_id:l.drug.id,name:l.drug.name,quantity:l.qty,unit_price:l.price,discount:discAmt(l.qty*l.price,l.d)})),
+            services:svcs.map(v=>({service_id:v.service_id,description:v.description,quantity:v.qty,unit_price:v.price,discount:discAmt(v.qty*v.price,v.d)})),
+            discount:T.invDisc,payments,
+          });
+          const localCreditSale:PendingSale={...localSale,credit_sale:true,credit_account_id:creditCustomer!.account_id!,customer_id:creditCustomer!.customer_id,due_date:creditDueDate};
+          await db.pending_sales.update(localSale.id,{credit_sale:true,credit_account_id:creditCustomer!.account_id,customer_id:creditCustomer!.customer_id,due_date:creditDueDate});
+          setDone(localCreditSale);
+          setCreditCustomer({...creditCustomer!,balance:Number(creditCustomer!.balance)+requestedCredit});
+          if(invoiceCtx?.wishIds.length){const r=await runOrQueue('wish.fulfil',{ids:invoiceCtx.wishIds},'Wish list: mark '+invoiceCtx.wishIds.length+' request(s) fulfilled (invoice '+invoiceCtx.no+')');if(r.error)toast('Sale saved, but the wish list could not be updated: '+r.error,'error');}
+          setInvoiceCtx(null);setCart([]);setSvcs([]);setInvDisc(noDisc());setCustomer('');setReceiptRef('');setPays([{method:'cash',amount:'',reference:''}]);setQ('');
+          setCreditMode(false);setCreditQuery('');setCreditMatches([]);setCreditDueDate(new Date(Date.now()+30*86400000).toISOString().slice(0,10));
+          toast('Credit sale saved on this device. It will be checked against live stock and the credit limit when the connection returns.','ok');
+          return;
+        }
         const saleId=uid();
         const soldAt=new Date().toISOString();
         const payload={
@@ -423,10 +463,10 @@ export default function POS() {
             <div><p className="text-sm font-semibold">Select an existing account</p><p className="mt-1 text-xs text-muted">Search by customer name, phone number, customer ID or account ID.</p></div>
             <Input value={creditQuery} onChange={e=>{setCreditQuery(e.target.value);setCreditCustomer(null);}} placeholder="Search credit customer…" />
             {creditMatches.length>0&&<div className="max-h-44 space-y-1 overflow-auto rounded-lg border border-line bg-surface">{creditMatches.map(hit=><button type="button" key={hit.customer_id} onClick={()=>{setCreditCustomer(hit);setCustomer(hit.full_name);setCreditLimit(String(hit.credit_limit||50000));setCreditQuery(hit.full_name);setCreditMatches([]);}} className="w-full border-b border-line px-3 py-2 text-left last:border-0 hover:bg-surface2"><span className="flex justify-between gap-2 text-sm"><b>{hit.full_name}</b><span className="text-xs text-muted">{hit.account_id?'Credit account':'No account'}</span></span><span className="mt-0.5 block text-xs text-muted">{hit.phone||'No phone'} · Balance {money(Number(hit.balance)||0)}</span></button>)}</div>}
-            {creditCustomer&&<div className="rounded-lg border border-line bg-surface p-3"><p className="text-sm font-semibold">{creditCustomer.full_name}</p><p className="mt-1 text-xs text-muted">{creditCustomer.phone||'No phone number'} · {creditCustomer.account_id?'Account '+creditCustomer.account_id:'No account yet'}</p>{creditCustomer.account_id&&creditCustomer.is_active?<p className="mt-2 text-xs font-semibold text-ok">Active · Current balance {money(Number(creditCustomer.balance)||0)} · Limit {money(Number(creditCustomer.credit_limit)||0)}</p>:<><label className="mt-2 block text-xs font-medium">Authorised credit limit<input inputMode="decimal" value={creditLimit} onChange={e=>setCreditLimit(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2"/></label><Button className="mt-2 w-full" variant="primary" disabled={saving} onClick={async()=>{const limit=Number(creditLimit);if(!(limit>0))return toast('Enter a credit limit above zero.','error');setSaving(true);const {data,error}=await supabase.rpc('open_customer_credit_account',{p_customer_id:creditCustomer.customer_id,p_credit_limit:limit,p_branch:profile!.branch_id});if(error)toast(friendly(error.message),'error');else{setCreditCustomer({...creditCustomer,account_id:data,credit_limit:limit,is_active:true});toast('Customer credit account authorised.','ok');}setSaving(false);}}>Open credit account</Button></>}</div>}
-            {!creditCustomer&&<div className="rounded-lg border border-dashed border-line p-3"><p className="text-xs font-semibold">Or create a new customer</p><div className="mt-2 grid gap-2 sm:grid-cols-2"><Input value={newCreditName} onChange={e=>setNewCreditName(e.target.value)} placeholder="Full name"/><Input value={newCreditPhone} onChange={e=>setNewCreditPhone(e.target.value)} placeholder="Phone number"/></div><label className="mt-2 block text-xs font-medium">Approved credit limit<input inputMode="decimal" value={creditLimit} onChange={e=>setCreditLimit(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2"/></label><Button className="mt-2 w-full" variant="primary" disabled={saving||!newCreditName.trim()||!newCreditPhone.trim()} onClick={async()=>{if(!(Number(creditLimit)>0))return toast('Enter a credit limit above zero.','error');setSaving(true);try{const {data:existing,error:lookupError}=await supabase.from('customers').select('id,full_name,phone').eq('phone',newCreditPhone.trim()).limit(1).maybeSingle();if(lookupError)throw lookupError;if(existing)throw new Error('A customer with this phone number already exists. Search and select that customer instead.');const {data:created,error:createError}=await supabase.from('customers').insert({full_name:newCreditName.trim(),phone:newCreditPhone.trim()}).select('id').single();if(createError)throw createError;const limit=Number(creditLimit);const {data:accountId,error:accountError}=await supabase.rpc('open_customer_credit_account',{p_customer_id:created.id,p_credit_limit:limit,p_branch:profile!.branch_id});if(accountError)throw accountError;const hit:CreditHit={customer_id:created.id,full_name:newCreditName.trim(),phone:newCreditPhone.trim(),account_id:accountId,credit_limit:limit,balance:0,is_active:true};setCreditCustomer(hit);setCustomer(hit.full_name);setCreditQuery(hit.full_name);setNewCreditName('');setNewCreditPhone('');toast('Customer and credit account created.','ok');}catch(error:any){toast(friendly(error?.message||'Could not create customer.'),'error');}finally{setSaving(false);}}}>Create customer &amp; open credit account</Button></div>}
+            {creditCustomer&&<div className="rounded-lg border border-line bg-surface p-3"><p className="text-sm font-semibold">{creditCustomer.full_name}</p><p className="mt-1 text-xs text-muted">{creditCustomer.phone||'No phone number'} · {creditCustomer.account_id?'Account '+creditCustomer.account_id:'No account yet'}</p>{creditCustomer.account_id&&creditCustomer.is_active?<p className="mt-2 text-xs font-semibold text-ok">Active · Current balance {money(Number(creditCustomer.balance)||0)} · Limit {money(Number(creditCustomer.credit_limit)||0)}</p>:<><label className="mt-2 block text-xs font-medium">Authorised credit limit<input inputMode="decimal" value={creditLimit} onChange={e=>setCreditLimit(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2"/></label><Button className="mt-2 w-full" variant="primary" disabled={saving||!online} onClick={async()=>{const limit=Number(creditLimit);if(!(limit>0))return toast('Enter a credit limit above zero.','error');setSaving(true);const {data,error}=await supabase.rpc('open_customer_credit_account',{p_customer_id:creditCustomer.customer_id,p_credit_limit:limit,p_branch:profile!.branch_id});if(error)toast(friendly(error.message),'error');else{setCreditCustomer({...creditCustomer,account_id:data,credit_limit:limit,is_active:true});toast('Customer credit account authorised.','ok');}setSaving(false);}}>Open credit account</Button></>}</div>}
+            {!creditCustomer&&<div className="rounded-lg border border-dashed border-line p-3"><p className="text-xs font-semibold">Or create a new customer</p><div className="mt-2 grid gap-2 sm:grid-cols-2"><Input value={newCreditName} onChange={e=>setNewCreditName(e.target.value)} placeholder="Full name"/><Input value={newCreditPhone} onChange={e=>setNewCreditPhone(e.target.value)} placeholder="Phone number"/></div><label className="mt-2 block text-xs font-medium">Approved credit limit<input inputMode="decimal" value={creditLimit} onChange={e=>setCreditLimit(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2"/></label><Button className="mt-2 w-full" variant="primary" disabled={!online||saving||!newCreditName.trim()||!newCreditPhone.trim()} onClick={async()=>{if(!(Number(creditLimit)>0))return toast('Enter a credit limit above zero.','error');setSaving(true);try{const {data:existing,error:lookupError}=await supabase.from('customers').select('id,full_name,phone').eq('phone',newCreditPhone.trim()).limit(1).maybeSingle();if(lookupError)throw lookupError;if(existing)throw new Error('A customer with this phone number already exists. Search and select that customer instead.');const {data:created,error:createError}=await supabase.from('customers').insert({full_name:newCreditName.trim(),phone:newCreditPhone.trim()}).select('id').single();if(createError)throw createError;const limit=Number(creditLimit);const {data:accountId,error:accountError}=await supabase.rpc('open_customer_credit_account',{p_customer_id:created.id,p_credit_limit:limit,p_branch:profile!.branch_id});if(accountError)throw accountError;const hit:CreditHit={customer_id:created.id,full_name:newCreditName.trim(),phone:newCreditPhone.trim(),account_id:accountId,credit_limit:limit,balance:0,is_active:true};setCreditCustomer(hit);setCustomer(hit.full_name);setCreditQuery(hit.full_name);setNewCreditName('');setNewCreditPhone('');toast('Customer and credit account created.','ok');}catch(error:any){toast(friendly(error?.message||'Could not create customer.'),'error');}finally{setSaving(false);}}}>Create customer &amp; open credit account</Button></div>}
             <label className="block text-xs font-medium">Due date<input type="date" value={creditDueDate} min={todayISO()} onChange={e=>setCreditDueDate(e.target.value)} className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2"/></label>
-            <p className="text-[11px] leading-5 text-muted">The full invoice is charged to the credit ledger. Any cash or bank payment recorded below is credited to the account only when verified. The available limit is checked again by the server at submission.</p>
+            <p className="text-[11px] leading-5 text-muted">The full invoice is charged to the credit ledger. Any cash or bank payment recorded below is credited to the account only when verified. {online?'The server checks the live limit and stock at submission.':'This sale is queued locally against the cached balance and is not posted to the ledger until the server validates it after reconnection.'}</p>
           </div>}
           {pol.allowed && <div className="flex items-center justify-between text-sm"><span className="text-muted">Invoice discount{profile?.role !== 'admin' ? ` (up to ${pol.max_pct}%)` : ''}</span><DiscInput label="Invoice discount" d={invDisc} onChange={setInvDisc} /></div>}
           {discProblem && <p role="alert" className="rounded-md bg-badsoft px-2 py-1.5 text-xs text-bad">{discProblem}</p>}
@@ -466,7 +506,7 @@ export default function POS() {
 
           {!autoFill && <div className="flex justify-between text-sm tnum"><span className="text-muted">{due > 0 ? 'Still due' : 'Change'}</span><span className={due > 0 ? 'font-semibold text-bad' : 'font-semibold text-ok'}>{money(due > 0 ? due : change)}</span></div>}
           {creditMode&&<div className="rounded-lg bg-surface2 px-3 py-2 text-xs"><div className="flex justify-between"><span>Paid now</span><b>{money(paid)}</b></div><div className="mt-1 flex justify-between"><span>New credit balance (before submission)</span><b>{money(due)}</b></div></div>}
-          <Button variant="primary" size="lg" className="w-full" loading={saving} disabled={!hasLines || !!discProblem || (needRef && !receiptRef.trim()) || (creditMode&&(!online||!creditCustomer?.account_id||!creditCustomer.is_active))} onClick={complete}>{creditMode?'Record authorised credit sale':'Complete sale'} · {money(total)}</Button>
+          <Button variant="primary" size="lg" className="w-full" loading={saving} disabled={!hasLines || !!discProblem || (needRef && !receiptRef.trim()) || (creditMode&&(!creditCustomer?.account_id||!creditCustomer.is_active))} onClick={complete}>{creditMode?'Record authorised credit sale':'Complete sale'} · {money(total)}</Button>
           <Button className="w-full" disabled={!hasLines} onClick={async () => { setPrintNo(await nextInvoiceNo()); setTimeout(() => window.print(), 120); }}><Printer size={16} />Print invoice (before payment)</Button>
           <p className="text-center text-[11px] text-muted">Ctrl + Enter to complete · Transfer / POS payments are verified later against the bank statement</p>
         </div>
