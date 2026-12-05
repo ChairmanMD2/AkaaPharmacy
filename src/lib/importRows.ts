@@ -85,7 +85,7 @@ export function normaliseImportDate(value: unknown): string {
   const text = normaliseCell(value);
   if (!text) return '';
   // The source export uses 0/1 as missing-date placeholders, not real dates.
-  if (/^(?:0|1)(?:\.0+)?$/.test(text)) return '';
+  if (/^\d{1,4}(?:\.0+)?$/.test(text)) return '';
   if (/^\d{5}(\.\d+)?$/.test(text)) {
     const excelDays = Number(text);
     if (excelDays >= 20000 && excelDays <= 100000) return new Date(Date.UTC(1899,11,30)+excelDays*86400000).toISOString().slice(0,10);
