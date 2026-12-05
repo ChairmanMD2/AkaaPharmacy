@@ -76,6 +76,7 @@ async function restore(directory) {
 
 await restore(payloadRoot);
 await import('../src/pages/finish-customer-shop.mjs');
+await import('./patch-customer-order-ux.mjs');
 const shopManifestPath = path.join(root, 'public/shop.webmanifest');
 try {
   const shopManifest = JSON.parse(await readFile(shopManifestPath, 'utf8'));
