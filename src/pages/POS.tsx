@@ -261,7 +261,7 @@ export default function POS() {
         };
         const {data,error}=await supabase.rpc('process_credit_sale',{p_sale:payload});
         if(error)throw error;
-        const sale:PendingSale={id:saleId,local_ref:saleId,branch_id:profile!.branch_id,sold_at:soldAt,created_at:soldAt,
+        const sale:PendingSale={id:saleId,local_ref:saleId,branch_id:profile!.branch_id!,sold_at:soldAt,created_at:soldAt,
           cashier_name:profile!.full_name||'Staff',cashier_id:profile!.id,receipt_ref:payload.receipt_ref,
           customer_name:creditCustomer!.full_name,notes:payload.notes,items:payload.items,services:payload.services,
           line_discount:T.lineDisc,discount:T.invDisc,subtotal,total,payments,alloc:[],status:'synced',attempts:0,
