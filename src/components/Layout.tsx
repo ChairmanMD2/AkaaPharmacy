@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  BarChart3, CloudOff, Cloud, Command, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
+  BarChart3, CloudOff, Cloud, Command, CreditCard, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
   Settings as Cog, ShoppingCart, Sun, Truck, Users, Wallet, ClipboardList, X, AlertTriangle, KeyRound, Coins, PackagePlus,
   MapPinned, ServerCog, PauseCircle,
 } from 'lucide-react';
@@ -27,6 +27,7 @@ const NAV: NavDef[] = [
   { to: '/inventory', label: 'Inventory', icon: Package, feature: 'inventory' },
   { to: '/receiving', label: 'Receiving', icon: PackagePlus, feature: 'receiving' },
   { to: '/sales', label: 'Sales', icon: Receipt, feature: 'sales' },
+  { to: '/credit-accounts', label: 'Customer credit', icon: CreditCard, feature: 'credit_accounts' },
   { to: '/orders', label: 'Orders', icon: ClipboardList, feature: 'orders' },
   { to: '/deliveries', label: 'Deliveries', icon: Truck, feature: 'deliveries' },
   { to: '/tracking', label: 'Live tracking', icon: MapPinned, feature: 'tracking' },

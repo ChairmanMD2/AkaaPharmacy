@@ -61,7 +61,15 @@ export async function pushSales(): Promise<{ pushed: number; failed: number; off
   let pushed = 0, failed = 0;
   for (const s of queue) {
     await db.pending_sales.update(s.id, { status: 'syncing' });
-    const payload = {
+    const payload = s.credit_sale ? {
+      id: s.id, local_ref: s.local_ref, branch_id: s.branch_id, sold_at: s.sold_at,
+      cashier_name: s.cashier_name, cashier_id: s.cashier_id, receipt_ref: s.receipt_ref ?? null,
+      customer_id: s.customer_id, customer_name: s.customer_name ?? null, notes: s.notes ?? null,
+      due_date: s.due_date, discount: s.discount,
+      services: (s.services ?? []).map((v) => ({ service_id: v.service_id ?? null, description: v.description, quantity: v.quantity, unit_price: v.unit_price, discount: v.discount ?? 0 })),
+      items: s.items.map((i) => ({ drug_id: i.drug_id, name: i.name, quantity: i.quantity, unit_price: i.unit_price, discount: i.discount ?? 0 })),
+      payments: s.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference ?? null })),
+    } : {
       id: s.id,
       local_ref: s.local_ref,
       branch_id: s.branch_id,
@@ -73,7 +81,7 @@ export async function pushSales(): Promise<{ pushed: number; failed: number; off
       items: s.items.map((i) => ({ drug_id: i.drug_id, quantity: i.quantity, unit_price: i.unit_price, discount: i.discount ?? 0 })),
       payments: s.payments.map((p) => ({ method: p.method, amount: p.amount, reference: p.reference ?? null })),
     };
-    const { data, error } = await supabase.rpc('process_offline_sale', { p_sale: payload });
+    const { data, error } = await supabase.rpc(s.credit_sale ? 'process_credit_sale' : 'process_offline_sale', { p_sale: payload });
     if (error) {
       if (isPausedError(error)) {            // the administrator paused the system: keep the sale safe on this device and try again later
         await db.pending_sales.update(s.id, { status: 'pending' });

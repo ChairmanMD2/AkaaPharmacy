@@ -3,20 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import Papa from 'papaparse';
 import { readSheet } from 'read-excel-file/browser';
-import { Download, FileSpreadsheet, Layers, Pencil, Plus, ShieldAlert, Truck, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, Layers, Pencil, Plus, RefreshCw, ShieldAlert, Truck, Upload } from 'lucide-react';
 import { db } from '../lib/db';
-import { errMsg, supabase } from '../lib/supabase';
+import { errMsg, isNetworkError, supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { availableFromBatches, pullCatalog } from '../lib/sync';
-import { daysUntil, downloadCSV, fmtDate, money, num, todayISO } from '../lib/format';
+import { daysUntil, downloadCSV, fmtDate, money, num, todayISO, uid } from '../lib/format';
 import type { Batch, Drug } from '../lib/types';
 import { beep, findByBarcode, useBarcodeScanner } from '../lib/scanner';
 import { CameraButton } from '../components/CameraScanner';
 import { Badge, Button, Card, Drawer, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { useOnline } from '../lib/hooks';
-import { COLS, SAMPLE, normaliseCell, validateRow, type ImpRow } from '../lib/importRows';
+import { COLS, SAMPLE, FIELD_LABELS, buildImportRows, emptyMapping, inferMapping, normaliseCell, type ImportMapping } from '../lib/importRows';
+import { runOrQueue, pushOutbox } from '../lib/outbox';
 
 type Filter = 'all' | 'low' | 'out' | 'expiring' | 'expired';
 
@@ -236,90 +237,159 @@ function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write:
 
 function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
-  const [rows, setRows] = useState<ImpRow[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ created: number; updated: number; batches: number; errors: { row: number; message: string }[] } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const {profile}=useAuth();
+  const online=useOnline();
+  const [table,setTable]=useState<string[][]|null>(null);
+  const [sourceName,setSourceName]=useState('');
+  const [sourceFormat,setSourceFormat]=useState('');
+  const [sourceSize,setSourceSize]=useState(0);
+  const [headerRow,setHeaderRow]=useState(true);
+  const [mapping,setMapping]=useState<ImportMapping>(emptyMapping());
+  const [busy,setBusy]=useState(false);
+  const [confirmOpen,setConfirmOpen]=useState(false);
+  const [progress,setProgress]=useState(0);
+  const [history,setHistory]=useState<any[]>([]);
+  const [historyLoading,setHistoryLoading]=useState(false);
+  const [result,setResult]=useState<{created:number;updated:number;batches:number;errors:{row:number;message:string}[]}|null>(null);
+  const [queuedImport,setQueuedImport]=useState<string|null>(null);
+  const fileRef=useRef<HTMLInputElement>(null);
 
-  const build = (table: string[][]) => {
-    if (table.length < 2) return toast('The file has no data rows.', 'error');
-    const head = table[0].map((h) => String(h ?? '').trim().toLowerCase().replace(/\s+/g, '_'));
-    if (!head.includes('name')) return toast('The first row must contain column headers, including "name".', 'error');
-    const out: ImpRow[] = [];
-    table.slice(1).forEach((r, i) => {
-      const data: Record<string, string> = {};
-      head.forEach((h, c) => { if (COLS.includes(h)) data[h] = normaliseCell(r[c]); });
-      if (Object.values(data).every((v) => !v)) return;
-      out.push(validateRow(i + 2, data));
-    });
-    setRows(out); setResult(null);
+  const loadHistory=async()=>{
+    if(!branch)return;
+    setHistoryLoading(true);
+    const cacheKey='inventory.import.history.'+branch;
+    const cached=await db.cache.get(cacheKey);
+    if(cached)setHistory(cached.data||[]);
+    if(!online){setHistoryLoading(false);return;}
+    const {data,error}=await supabase.from('inventory_import_history')
+      .select('id,source_file,source_format,status,total_rows,valid_rows,failed_rows,created,updated,batches,created_at')
+      .eq('branch_id',branch).order('created_at',{ascending:false}).limit(8);
+    if(error){if(!isNetworkError(error))toast(errMsg(error),'error');}
+    else{setHistory(data||[]);await db.cache.put({key:cacheKey,data:data||[],at:new Date().toISOString()});}
+    setHistoryLoading(false);
   };
+  useEffect(()=>{void loadHistory();},[branch,online]);
 
-  const onFile = async (file: File) => {
-    try {
-      if (file.size > 8 * 1024 * 1024) return toast('File is too large (max 8 MB).', 'error');
-      if (/\.csv$/i.test(file.name)) {
-        const text = await file.text();
-        const parsed = Papa.parse<string[]>(text, { skipEmptyLines: true });
-        build(parsed.data as string[][]);
-      } else if (/\.xlsx$/i.test(file.name)) {
-        const sheet = await readSheet(file);
-        build((sheet as unknown[][]).map((r) => r.map(normaliseCell)));
-      } else toast('Please choose a .csv or .xlsx file.', 'error');
-    } catch (e) { toast(`Could not read the file: ${errMsg(e)}`, 'error'); }
+  const headers=useMemo(()=>{
+    if(!table?.length)return [];
+    return table[0].map((cell,index)=>headerRow?(normaliseCell(cell)||`Column ${index+1}`):`Column ${index+1}`);
+  },[table,headerRow]);
+  const rows=useMemo(()=>table&&mapping.name!==null?buildImportRows(table,headerRow,mapping):null,[table,headerRow,mapping]);
+  const good=rows?.filter(row=>!row.errors.length)??[];
+  const bad=rows?.filter(row=>row.errors.length)??[];
+  const mappedCount=COLS.filter(field=>mapping[field]!==null).length;
+  const mappedUnused=table&&mapping.name!==null?headers.filter((_,i)=>!Object.values(mapping).includes(i)):[];
+
+  const chooseHeader=(enabled:boolean)=>{
+    setHeaderRow(enabled);
+    setMapping(enabled&&table?inferMapping(table[0]):emptyMapping());
+    setResult(null);setConfirmOpen(false);
   };
-
-  const good = rows?.filter((r) => !r.errors.length) ?? [];
-  const bad = rows?.filter((r) => r.errors.length) ?? [];
-
-  const run = async () => {
-    if (!branch) return toast('Your account has no branch assigned.', 'error');
-    setBusy(true);
-    const total = { created: 0, updated: 0, batches: 0, errors: [] as { row: number; message: string }[] };
-    try {
-      for (let i = 0; i < good.length; i += 200) {
-        const chunk = good.slice(i, i + 200).map((r) => ({ ...r.data, _row: r.n }));
-        const { data, error } = await supabase.rpc('import_inventory', { p_branch: branch, p_rows: chunk });
-        if (error) throw error;
-        total.created += data.created; total.updated += data.updated; total.batches += data.batches; total.errors.push(...data.errors);
+  const onFile=async(file:File)=>{
+    try{
+      if(/\.pdf$/i.test(file.name))return toast('PDF inventory reports are not import sources. Please use the structured TXT, TSV, CSV or Excel data file.','error');
+      if(!/\.(csv|tsv|txt|xlsx)$/i.test(file.name))return toast('Choose a .txt, .tsv, .csv or .xlsx inventory file. PDF reports are not supported.','error');
+      if(file.size>20*1024*1024)return toast('File is too large (maximum 20 MB).','error');
+      let parsed:string[][];
+      if(/\.xlsx$/i.test(file.name)){
+        const sheet=await readSheet(file);
+        parsed=(sheet as unknown[][]).map(row=>row.map(normaliseCell));
+      }else{
+        const text=await file.text();
+        const result=Papa.parse<string[]>(text,{skipEmptyLines:true,delimitersToGuess:/\.tsv$/i.test(file.name)?['\t'] : ['\t',',',';','|']});
+        if(result.errors.length)throw new Error(result.errors[0].message);
+        parsed=result.data as string[][];
       }
-      setResult(total);
-      await onDone();
-      toast(`Import finished: ${total.created} new, ${total.updated} updated.`);
-    } catch (e) { toast(errMsg(e), 'error'); }
-    setBusy(false);
+      parsed=parsed.filter(row=>row.some(cell=>normaliseCell(cell)!==''));
+      if(parsed.length<1)return toast('The file contains no usable rows.','error');
+      setTable(parsed);setSourceName(file.name);setSourceFormat(file.name.split('.').pop()?.toLowerCase()||'txt');setSourceSize(file.size);
+      const guessed=inferMapping(parsed[0]);
+      const detectedHeader=guessed.name!==null&&Object.values(guessed).filter(x=>x!==null).length>=2;
+      setHeaderRow(detectedHeader);
+      setMapping(detectedHeader?guessed:emptyMapping());
+      setResult(null);setConfirmOpen(false);setProgress(0);
+    }catch(error){toast(`Could not read the file: ${errMsg(error)}`,'error');}
   };
 
-  return (
-    <Modal title="Bulk import inventory (CSV / Excel)" wide onClose={onClose}
-      footer={<><Button onClick={onClose}>{result ? 'Close' : 'Cancel'}</Button>{rows && !result && <Button variant="primary" loading={busy} disabled={!good.length} onClick={run}>Import {good.length} row(s)</Button>}</>}>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Button onClick={() => fileRef.current?.click()}><FileSpreadsheet size={16} />Choose file</Button>
-        <Button onClick={() => downloadCSV('stock-import-template.csv', [COLS, SAMPLE])}><Download size={16} />Download template</Button>
-        <input ref={fileRef} type="file" accept=".csv,.xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onFile(f); e.target.value = ''; }} />
-      </div>
-      <p className="mb-3 text-xs text-muted">Existing products are matched by barcode or name and updated. <b>quantity</b> is the physical count for that batch, so importing the same sheet twice never double-counts. Dates use YYYY-MM-DD.</p>
-      {rows && (
-        <>
-          <div className="mb-2 flex gap-2"><Badge tone="ok">{good.length} ready</Badge>{bad.length > 0 && <Badge tone="bad">{bad.length} with errors (skipped)</Badge>}</div>
-          <div className="max-h-72 overflow-auto rounded-lg border border-line">
-            <Table head={['Row', 'Name', 'Batch', 'Expiry', 'Qty', 'Price', 'Check']}>
-              {rows.slice(0, 200).map((r) => (
-                <tr key={r.n} className={r.errors.length ? 'bg-badsoft' : ''}>
-                  <Td>{r.n}</Td><Td>{r.data.name}</Td><Td>{r.data.batch_number}</Td><Td>{r.data.expiry_date}</Td><Td>{r.data.quantity}</Td><Td>{r.data.selling_price}</Td>
-                  <Td className={r.errors.length ? 'text-bad' : 'text-ok'}>{r.errors.length ? r.errors.join('; ') : 'OK'}</Td>
-                </tr>
-              ))}
-            </Table>
-          </div>
-        </>
-      )}
-      {result && (
-        <div className="mt-3 rounded-lg bg-surface2 p-3 text-sm">
-          <p><b>{result.created}</b> products created, <b>{result.updated}</b> updated, <b>{result.batches}</b> batches set.</p>
-          {result.errors.length > 0 && <ul className="mt-2 list-disc pl-5 text-bad">{result.errors.slice(0, 20).map((e, i) => <li key={i}>Row {e.row}: {e.message}</li>)}</ul>}
-        </div>
-      )}
-    </Modal>
-  );
+  const readImportResult=async(clientId:string)=>{
+    const row=await db.meta.get('inventory.import.result.'+clientId);
+    if(!row?.value)return false;
+    const value=row.value as {created:number;updated:number;batches:number;errors:{row:number;message:string}[]};
+    setResult(value);setQueuedImport(null);setConfirmOpen(false);
+    await loadHistory();await onDone();
+    toast('Queued import synced: '+value.created+' new, '+value.updated+' updated, '+value.errors.length+' row(s) requiring attention.',value.errors.length?'error':'ok');
+    return true;
+  };
+
+  useEffect(()=>{
+    if(!queuedImport||!online)return;
+    let active=true;
+    (async()=>{
+      await pushOutbox();
+      if(active)await readImportResult(queuedImport);
+    })();
+    return()=>{active=false;};
+  },[queuedImport,online]);
+
+  const run=async()=>{
+    if(!branch)return toast('Your account has no branch assigned.','error');
+    if(!profile?.id)return toast('Sign in again before importing inventory.','error');
+    if(!rows||!good.length)return toast('Map the item-name column and correct the row errors before importing.','error');
+    setBusy(true);setProgress(0);
+    const clientId=uid();
+    const payload={
+      client_id:clientId,user_id:profile.id,branch_id:branch,source_file:sourceName,source_format:sourceFormat,
+      file_size_bytes:sourceSize,total_rows:rows.length,
+      rows:good.map(row=>({...row.data,additional_fields:row.data.additional_fields?JSON.parse(row.data.additional_fields):{},_row:row.n})),
+      validation_errors:bad.map(row=>({row:row.n,message:row.errors.join('; ')})),
+    };
+    try{
+      const saved=await runOrQueue('inventory.import',payload,'Import inventory: '+sourceName);
+      if(saved.error)throw new Error(saved.error);
+      setConfirmOpen(false);
+      if(saved.queued){
+        setQueuedImport(clientId);
+        toast(online?'Inventory import queued behind earlier changes. It will sync in order.':'Inventory import saved on this device. It will upload in batches when your connection returns.','info');
+      }else{
+        const found=await readImportResult(clientId);
+        if(!found)toast('Inventory import completed. Refresh the import history to verify the server result.','ok');
+      }
+    }catch(error){toast(errMsg(error),'error');}
+    finally{setBusy(false);}
+  };
+
+  return <Modal title="Inventory import · TXT / CSV / Excel" wide onClose={onClose}
+    footer={<><Button onClick={onClose}>{result?'Close':'Cancel'}</Button>{rows&&!result&&!confirmOpen&&<Button variant="primary" disabled={!good.length||busy} onClick={()=>setConfirmOpen(true)}>Review {good.length.toLocaleString()} valid row(s)</Button>}{confirmOpen&&<><Button onClick={()=>setConfirmOpen(false)} disabled={busy}>Back to preview</Button><Button variant="primary" loading={busy} disabled={!good.length} onClick={()=>void run()}>Confirm import · {good.length.toLocaleString()}</Button></>}</>}>
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <Button onClick={()=>fileRef.current?.click()} disabled={busy}><FileSpreadsheet size={16}/>Choose TXT / CSV / Excel</Button>
+      <Button onClick={()=>downloadCSV('stock-import-template.csv',[COLS as unknown as string[],SAMPLE])}><Download size={16}/>Download template</Button>
+      <input ref={fileRef} type="file" accept=".txt,.tsv,.csv,.xlsx" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void onFile(file);e.target.value='';}}/>
+      {sourceName&&<Badge tone="info">{sourceName} · {(sourceSize/1024).toFixed(1)} KB</Badge>}
+    </div>
+    <p className="mb-3 text-xs leading-5 text-muted">Structured tab-separated TXT, TSV, CSV and XLSX are accepted. PDF reports are deliberately excluded. Files may be previewed offline and queued locally; they are uploaded in 200-row batches after reconnection. Existing product/batch quantities are absolute counts, so retries do not add stock twice.</p>
+    {!online&&<div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Offline mode: map, validate and queue this inventory file now. Products and batches will change on the server only after the queued import has synced.</div>}
+    {queuedImport&&<div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Inventory import is safely queued on this device. It will sync automatically when the server is reachable. Keep this browser's local data intact until the queue clears.</div>}
+    {table&&<div className="mb-3 rounded-lg border border-line p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-sm">Column mapping</b><p className="mt-1 text-xs text-muted">Match each source column to the correct inventory field. Unmapped columns are shown below and are not silently interpreted.</p></div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={headerRow} onChange={e=>chooseHeader(e.target.checked)}/>First row contains headers</label></div>
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{COLS.map(field=>{
+        const current=mapping[field];
+        return <label key={field} className="block text-xs font-medium text-muted">{FIELD_LABELS[field]}{field==='name'?' *':''}
+          <select value={current??''} onChange={e=>{const next=e.target.value===''?null:Number(e.target.value);setMapping(old=>({...old,[field]:next}));setResult(null);setConfirmOpen(false);}} className="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-ink">
+            <option value="">Not mapped</option>{headers.map((label,index)=><option key={index} value={index} disabled={Object.entries(mapping).some(([other,value])=>other!==field&&value===index)}>{label} (column {index+1})</option>)}
+          </select>
+        </label>;
+      })}</div>
+      <p className="mt-2 text-[11px] text-muted">{mappedCount} of {COLS.length} destination fields mapped · {mappedUnused.length} source column(s) currently unmapped</p>
+      {mappedUnused.length>0&&<p className="mt-1 break-words text-[11px] text-warn">Additional source columns: {mappedUnused.join(', ')}. Their values are preserved in the product's import metadata, but are not used in POS pricing until a dedicated packaging-price workflow is configured.</p>}
+      {mapping.name===null&&<p className="mt-2 rounded bg-warnsoft p-2 text-xs text-warn">Map the source item-name column to continue to row preview.</p>}
+    </div>}
+    {rows&&<><div className="mb-2 flex flex-wrap gap-2"><Badge tone="ok">{good.length.toLocaleString()} ready</Badge>{bad.length>0&&<Badge tone="bad">{bad.length.toLocaleString()} with errors · skipped</Badge>}<Badge tone="info">{rows.length.toLocaleString()} data rows</Badge></div>
+      <div className="max-h-72 overflow-auto rounded-lg border border-line"><Table head={['Row','Name','Batch','Expiry','Qty','Price','Received','Check']}>
+        {rows.slice(0,250).map(row=><tr key={row.n} className={row.errors.length?'bg-badsoft':''}><Td>{row.n}</Td><Td>{row.data.name}</Td><Td>{row.data.batch_number}</Td><Td>{row.data.expiry_date}</Td><Td>{row.data.quantity}</Td><Td>{row.data.selling_price}</Td><Td>{row.data.date_received}</Td><Td className={row.errors.length?'text-bad':'text-ok'}>{row.errors.length?row.errors.join('; '):'OK'}</Td></tr>)}
+      </Table></div>{rows.length>250&&<p className="mt-1 text-xs text-muted">Showing 250 of {rows.length.toLocaleString()} rows in this preview. Validation covers all rows.</p>}
+    </>}
+    {confirmOpen&&<div className="mt-3 rounded-lg border border-warn bg-warnsoft p-3"><p className="text-sm font-semibold text-warn">Confirm inventory import</p><p className="mt-1 text-xs leading-5 text-warn">This will update {good.length.toLocaleString()} validated rows in branch inventory. {bad.length.toLocaleString()} invalid rows will be skipped. Batch quantities are set to the supplied physical counts.</p>{busy&&<div className="mt-2 h-2 overflow-hidden rounded-full bg-surface"><div className="h-full bg-brand transition-all" style={{width:`${good.length?progress/good.length*100:0}%`}}/></div>}{busy&&<p className="mt-1 text-xs text-muted">Processed {progress.toLocaleString()} of {good.length.toLocaleString()} valid rows…</p>}</div>}
+    {result&&<div className="mt-3 rounded-lg bg-surface2 p-3 text-sm"><p><b>{result.created}</b> products created, <b>{result.updated}</b> updated, <b>{result.batches}</b> batches processed.</p>{result.errors.length>0&&<><p className="mt-2 font-semibold text-bad">{result.errors.length} row(s) require attention</p><ul className="mt-1 max-h-36 list-disc overflow-auto pl-5 text-bad">{result.errors.slice(0,100).map((error,index)=><li key={index}>Row {error.row}: {error.message}</li>)}</ul></>}</div>}
+    <div className="mt-4 border-t border-line pt-3"><div className="flex items-center justify-between gap-2"><b className="text-sm">Recent import history</b><Button size="sm" onClick={()=>void loadHistory()} disabled={historyLoading}><RefreshCw size={13}/>Refresh</Button></div>{historyLoading?<p className="mt-2 text-xs text-muted">Loading import history…</p>:history.length?<div className="mt-2 max-h-40 overflow-auto"><Table head={['File','Status','Rows','Created / updated','Date']}>{history.map(item=><tr key={item.id} className="border-t border-line"><Td>{item.source_file}</Td><Td><Badge tone={item.status==='completed'?'ok':item.status==='failed'?'bad':'warn'}>{item.status}</Badge></Td><Td>{item.valid_rows}/{item.total_rows} valid · {item.failed_rows} errors</Td><Td>{item.created}/{item.updated}</Td><Td>{fmtDate(item.created_at)}</Td></tr>)}</Table></div>:<p className="mt-2 text-xs text-muted">No inventory imports recorded for this branch yet.</p>}</div>
+  </Modal>;
 }

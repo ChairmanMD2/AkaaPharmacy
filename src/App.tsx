@@ -11,6 +11,7 @@ import { can, isCourier, type Feature } from './lib/permissions';
 const PaystackReturn = lazy(() => import('./pages/PaystackReturn'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const POS = lazy(() => import('./pages/POS'));
+const CreditAccounts = lazy(() => import('./pages/CreditAccounts'));
 const Inventory = lazy(() => import('./pages/Inventory'));
 const Receiving = lazy(() => import('./pages/Receiving'));
 const Sales = lazy(() => import('./pages/Sales'));
@@ -62,6 +63,7 @@ function Gate() {
           <Route path="inventory" element={<Guard feature="inventory"><Inventory /></Guard>} />
           <Route path="receiving" element={<Guard feature="receiving"><Receiving /></Guard>} />
           <Route path="sales" element={<Guard feature="sales"><Sales /></Guard>} />
+          <Route path="credit-accounts" element={<Guard feature="credit_accounts"><CreditAccounts /></Guard>} />
           <Route path="orders" element={<Guard feature="orders"><Orders /></Guard>} />
           <Route path="deliveries" element={<Guard feature="deliveries"><Deliveries /></Guard>} />
           <Route path="tracking" element={<Guard feature="tracking"><Tracking /></Guard>} />

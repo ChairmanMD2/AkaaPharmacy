@@ -64,6 +64,11 @@ export interface PendingSale {
   attempts: number;
   receipt_no?: string;
   needs_review?: boolean;
+  /** Credit sales are queued locally with the pre-authorised account and validated again by the server on sync. */
+  credit_sale?: boolean;
+  credit_account_id?: string;
+  customer_id?: string;
+  due_date?: string;
 }
 
 export type Row = Record<string, any>;
