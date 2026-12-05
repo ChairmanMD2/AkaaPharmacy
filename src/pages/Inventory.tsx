@@ -3,20 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import Papa from 'papaparse';
 import { readSheet } from 'read-excel-file/browser';
-import { Download, FileSpreadsheet, Layers, Pencil, Plus, ShieldAlert, Truck, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, Layers, Pencil, Plus, RefreshCw, ShieldAlert, Truck, Upload } from 'lucide-react';
 import { db } from '../lib/db';
 import { errMsg, supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { availableFromBatches, pullCatalog } from '../lib/sync';
-import { daysUntil, downloadCSV, fmtDate, money, num, todayISO } from '../lib/format';
+import { daysUntil, downloadCSV, fmtDate, money, num, todayISO, uid } from '../lib/format';
 import type { Batch, Drug } from '../lib/types';
 import { beep, findByBarcode, useBarcodeScanner } from '../lib/scanner';
 import { CameraButton } from '../components/CameraScanner';
 import { Badge, Button, Card, Drawer, Empty, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { useOnline } from '../lib/hooks';
-import { COLS, SAMPLE, FIELD_LABELS, buildImportRows, emptyMapping, inferMapping, normaliseCell } from '../lib/importRows';
+import { COLS, SAMPLE, FIELD_LABELS, buildImportRows, emptyMapping, inferMapping, normaliseCell, type ImportMapping } from '../lib/importRows';
+import { runOrQueue, pushOutbox } from '../lib/outbox';
 
 type Filter = 'all' | 'low' | 'out' | 'expiring' | 'expired';
 
@@ -236,6 +237,8 @@ function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write:
 
 function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
+  const {profile}=useAuth();
+  const online=useOnline();
   const [table,setTable]=useState<string[][]|null>(null);
   const [sourceName,setSourceName]=useState('');
   const [sourceFormat,setSourceFormat]=useState('');
@@ -248,18 +251,24 @@ function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClo
   const [history,setHistory]=useState<any[]>([]);
   const [historyLoading,setHistoryLoading]=useState(false);
   const [result,setResult]=useState<{created:number;updated:number;batches:number;errors:{row:number;message:string}[]}|null>(null);
+  const [queuedImport,setQueuedImport]=useState<string|null>(null);
   const fileRef=useRef<HTMLInputElement>(null);
 
   const loadHistory=async()=>{
     if(!branch)return;
     setHistoryLoading(true);
+    const cacheKey='inventory.import.history.'+branch;
+    const cached=await db.cache.get(cacheKey);
+    if(cached)setHistory(cached.data||[]);
+    if(!online){setHistoryLoading(false);return;}
     const {data,error}=await supabase.from('inventory_import_history')
       .select('id,source_file,source_format,status,total_rows,valid_rows,failed_rows,created,updated,batches,created_at')
       .eq('branch_id',branch).order('created_at',{ascending:false}).limit(8);
-    if(error)toast(errMsg(error),'error');else setHistory(data||[]);
+    if(error){if(!isNetworkError(error))toast(errMsg(error),'error');}
+    else{setHistory(data||[]);await db.cache.put({key:cacheKey,data:data||[],at:new Date().toISOString()});}
     setHistoryLoading(false);
   };
-  useEffect(()=>{void loadHistory();},[branch]);
+  useEffect(()=>{void loadHistory();},[branch,online]);
 
   const headers=useMemo(()=>{
     if(!table?.length)return [];
@@ -302,49 +311,51 @@ function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClo
     }catch(error){toast(`Could not read the file: ${errMsg(error)}`,'error');}
   };
 
+  const readImportResult=async(clientId:string)=>{
+    const row=await db.meta.get('inventory.import.result.'+clientId);
+    if(!row?.value)return false;
+    const value=row.value as {created:number;updated:number;batches:number;errors:{row:number;message:string}[]};
+    setResult(value);setQueuedImport(null);setConfirmOpen(false);
+    await loadHistory();await onDone();
+    toast('Queued import synced: '+value.created+' new, '+value.updated+' updated, '+value.errors.length+' row(s) requiring attention.',value.errors.length?'error':'ok');
+    return true;
+  };
+
+  useEffect(()=>{
+    if(!queuedImport||!online)return;
+    let active=true;
+    (async()=>{
+      await pushOutbox();
+      if(active)await readImportResult(queuedImport);
+    })();
+    return()=>{active=false;};
+  },[queuedImport,online]);
+
   const run=async()=>{
     if(!branch)return toast('Your account has no branch assigned.','error');
+    if(!profile?.id)return toast('Sign in again before importing inventory.','error');
     if(!rows||!good.length)return toast('Map the item-name column and correct the row errors before importing.','error');
     setBusy(true);setProgress(0);
-    let importId:string|null=null;
-    const total={created:0,updated:0,batches:0,errors:bad.map(row=>({row:row.n,message:row.errors.join('; ')})) as {row:number;message:string}[]};
+    const clientId=uid();
+    const payload={
+      client_id:clientId,user_id:profile.id,branch_id:branch,source_file:sourceName,source_format:sourceFormat,
+      file_size_bytes:sourceSize,total_rows:rows.length,
+      rows:good.map(row=>({...row.data,additional_fields:row.data.additional_fields?JSON.parse(row.data.additional_fields):{},_row:row.n})),
+      validation_errors:bad.map(row=>({row:row.n,message:row.errors.join('; ')})),
+    };
     try{
-      const {data:historyId,error:historyError}=await supabase.rpc('begin_inventory_import',{
-        p_branch:branch,p_source_file:sourceName,p_source_format:sourceFormat,p_file_size_bytes:sourceSize,
-        p_total_rows:rows.length,p_valid_rows:good.length,
-      });
-      if(historyError)throw historyError;
-      importId=historyId as string;
-      for(let i=0;i<good.length;i+=200){
-        const chunk=good.slice(i,i+200).map(row=>({...row.data,additional_fields:row.data.additional_fields?JSON.parse(row.data.additional_fields):{},_row:row.n}));
-        const {data,error}=await supabase.rpc('import_inventory',{p_branch:branch,p_rows:chunk});
-        if(error)throw error;
-        total.created+=Number(data.created)||0;
-        total.updated+=Number(data.updated)||0;
-        total.batches+=Number(data.batches)||0;
-        total.errors.push(...(data.errors||[]));
-        setProgress(Math.min(good.length,i+chunk.length));
+      const saved=await runOrQueue('inventory.import',payload,'Import inventory: '+sourceName);
+      if(saved.error)throw new Error(saved.error);
+      setConfirmOpen(false);
+      if(saved.queued){
+        setQueuedImport(clientId);
+        toast(online?'Inventory import queued behind earlier changes. It will sync in order.':'Inventory import saved on this device. It will upload in batches when your connection returns.','info');
+      }else{
+        const found=await readImportResult(clientId);
+        if(!found)toast('Inventory import completed. Refresh the import history to verify the server result.','ok');
       }
-      const {error:finishError}=await supabase.rpc('finish_inventory_import',{
-        p_import_id:importId,p_created:total.created,p_updated:total.updated,p_batches:total.batches,
-        p_failed_rows:total.errors.length,p_errors:total.errors.slice(0,100),
-      });
-      if(finishError)throw finishError;
-      setResult(total);setConfirmOpen(false);await loadHistory();await onDone();
-      toast(`Import completed: ${total.created} new, ${total.updated} updated, ${total.errors.length} row(s) requiring attention.`,total.errors.length?'error':'ok');
-    }catch(error){
-      const message=errMsg(error);
-      if(importId){
-        await supabase.rpc('finish_inventory_import',{
-          p_import_id:importId,p_created:total.created,p_updated:total.updated,p_batches:total.batches,
-          p_failed_rows:Math.max(1,total.errors.length),p_errors:[...total.errors,{row:0,message}],
-        });
-        await loadHistory();
-      }
-      total.errors.push({row:0,message});
-      setResult(total);setConfirmOpen(false);
-      toast(message,'error');
-    }finally{setBusy(false);}
+    }catch(error){toast(errMsg(error),'error');}
+    finally{setBusy(false);}
   };
 
   return <Modal title="Inventory import · TXT / CSV / Excel" wide onClose={onClose}
@@ -355,7 +366,9 @@ function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClo
       <input ref={fileRef} type="file" accept=".txt,.tsv,.csv,.xlsx" hidden onChange={e=>{const file=e.target.files?.[0];if(file)void onFile(file);e.target.value='';}}/>
       {sourceName&&<Badge tone="info">{sourceName} · {(sourceSize/1024).toFixed(1)} KB</Badge>}
     </div>
-    <p className="mb-3 text-xs leading-5 text-muted">Structured tab-separated TXT, TSV, CSV and XLSX are accepted. PDF reports are deliberately excluded. Existing products are matched by barcode or name. Batch quantity is the physical count, not an increment. Re-importing a sheet therefore does not double-count stock.</p>
+    <p className="mb-3 text-xs leading-5 text-muted">Structured tab-separated TXT, TSV, CSV and XLSX are accepted. PDF reports are deliberately excluded. Files may be previewed offline and queued locally; they are uploaded in 200-row batches after reconnection. Existing product/batch quantities are absolute counts, so retries do not add stock twice.</p>
+    {!online&&<div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Offline mode: map, validate and queue this inventory file now. Products and batches will change on the server only after the queued import has synced.</div>}
+    {queuedImport&&<div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Inventory import is safely queued on this device. It will sync automatically when the server is reachable. Keep this browser's local data intact until the queue clears.</div>}
     {table&&<div className="mb-3 rounded-lg border border-line p-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><b className="text-sm">Column mapping</b><p className="mt-1 text-xs text-muted">Match each source column to the correct inventory field. Unmapped columns are shown below and are not silently interpreted.</p></div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={headerRow} onChange={e=>chooseHeader(e.target.checked)}/>First row contains headers</label></div>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{COLS.map(field=>{
