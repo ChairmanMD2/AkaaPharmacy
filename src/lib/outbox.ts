@@ -34,6 +34,63 @@ export const handlers: Record<OpType, Handler> = {
   'track.points': async (p) => { const { error } = await supabase.rpc('record_track', { p_job: p.job_id, p_points: p.points }); if (error) throw error; },
   'shift.open': async (p) => { const { error } = await supabase.rpc('open_shift', { p_float: p.float, p_id: p.id, p_opened_at: p.opened_at }); if (error) throw error; },
   'shift.close': async (p) => { const { error } = await supabase.rpc('close_shift', { p_shift: p.id, p_counted: p.counted, p_note: p.note ?? null, p_closed_at: p.closed_at }); if (error) throw error; },
+  'customer.profile': async (p) => {
+    const { error } = await supabase.rpc('customer_update_profile', { p_full_name: p.full_name, p_phone: p.phone ?? null });
+    if (error) throw error;
+  },
+  'customer.address.save': async (p) => {
+    const { error } = await supabase.from('customer_addresses').upsert(p.row, { onConflict: 'id', ignoreDuplicates: true });
+    if (error) throw error;
+  },
+  'customer.address.delete': async (p) => {
+    const { error } = await supabase.from('customer_addresses').delete().eq('id', p.id).eq('user_id', p.user_id);
+    if (error) throw error;
+  },
+  'customer.wishlist': async (p) => {
+    if (p.action === 'save') {
+      const { error } = await supabase.from('customer_saved_items').upsert(
+        { user_id: p.user_id, drug_id: p.drug_id },
+        { onConflict: 'user_id,drug_id', ignoreDuplicates: true },
+      );
+      if (error) throw error;
+    } else {
+      const { error } = await supabase.from('customer_saved_items').delete().eq('user_id', p.user_id).eq('drug_id', p.drug_id);
+      if (error) throw error;
+    }
+  },
+  'credit.repayment': async (p) => {
+    const { error } = await supabase.rpc('record_credit_repayment', {
+      p_account: p.account_id, p_amount: p.amount, p_method: p.method,
+      p_reference: p.reference ?? null, p_note: p.note ?? null, p_client_id: p.client_id,
+    });
+    if (error) throw error;
+  },
+  'inventory.import': async (p) => {
+    const { data: importId, error: beginError } = await supabase.rpc('begin_inventory_import_v2', {
+      p_branch: p.branch_id, p_source_file: p.source_file, p_source_format: p.source_format,
+      p_file_size_bytes: p.file_size_bytes, p_total_rows: p.total_rows, p_valid_rows: p.rows.length,
+      p_client_id: p.client_id,
+    });
+    if (beginError) throw beginError;
+    const totals = { created: 0, updated: 0, batches: 0, errors: [...(p.validation_errors || [])] as {row:number;message:string}[] };
+    for (let i = 0; i < p.rows.length; i += 200) {
+      const { data, error } = await supabase.rpc('import_inventory', {
+        p_branch: p.branch_id, p_rows: p.rows.slice(i, i + 200),
+      });
+      if (error) throw error;
+      totals.created += Number(data?.created) || 0;
+      totals.updated += Number(data?.updated) || 0;
+      totals.batches += Number(data?.batches) || 0;
+      totals.errors.push(...((data?.errors || []) as {row:number;message:string}[]));
+    }
+    const failedRows = new Set(totals.errors.map((e) => Number(e.row))).size;
+    const { error: finishError } = await supabase.rpc('finish_inventory_import', {
+      p_import_id: importId, p_created: totals.created, p_updated: totals.updated,
+      p_batches: totals.batches, p_failed_rows: failedRows,
+      p_errors: totals.errors.slice(0, 100),
+    });
+    if (finishError) throw finishError;
+  },
 };
 
 export async function enqueue(type: OpType, payload: any, label: string): Promise<OutboxOp> {

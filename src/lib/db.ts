@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { Batch, Drug, PendingSale } from './types';
 
-export type OpType = 'expense.add' | 'wish.add' | 'wish.update' | 'wish.fulfil' | 'supplier.add' | 'receipt.create' | 'order.payment' | 'shift.open' | 'shift.close' | 'service.add' | 'track.points';
+export type OpType = 'expense.add' | 'wish.add' | 'wish.update' | 'wish.fulfil' | 'supplier.add' | 'receipt.create' | 'order.payment' | 'shift.open' | 'shift.close' | 'service.add' | 'track.points' | 'customer.profile' | 'customer.address.save' | 'customer.address.delete' | 'customer.wishlist' | 'credit.repayment' | 'inventory.import';
 export interface OutboxOp {
   id: string;
   type: OpType;
@@ -14,6 +14,13 @@ export interface OutboxOp {
 }
 export interface BranchRow { id: string; code: string; name: string }
 export interface CacheRow { key: string; data: any; at: string }
+export interface CustomerDraft {
+  id:string; user_id:string; created_at:string;
+  status:'queued'|'syncing'|'submitted'|'error';
+  payload:{customer_phone:string;delivery_address:string;delivery_notes:string;items:{drug_id:string;quantity:number}[]};
+  report?:Blob; reportType?:string; reportName?:string; prescriber?:string;
+  order_id?:string; error?:string;
+}
 
 /** Local (offline) database. Everything the app shows or saves works against this first; sync runs in the background. */
 class AppDB extends Dexie {
@@ -24,6 +31,7 @@ class AppDB extends Dexie {
   outbox!: Table<OutboxOp, string>;
   cache!: Table<CacheRow, string>;
   meta!: Table<{ key: string; value: any }, string>;
+  customer_orders!: Table<CustomerDraft, string>;
 
   constructor() {
     super('akaa_pharmacy');
@@ -50,6 +58,16 @@ class AppDB extends Dexie {
         if (old.length) await tx.table('pending_sales').bulkPut(old);
       });
     this.version(3).stores({ pending: null });
+    this.version(4).stores({
+      drugs: 'id, name, barcode',
+      batches: 'id, drug_id, expiry_date',
+      pending_sales: 'id, status, created_at',
+      branches: 'id',
+      outbox: 'id, status, created_at',
+      cache: 'key',
+      meta: 'key',
+      customer_orders: 'id, user_id, status, created_at, order_id',
+    });
   }
 }
 
