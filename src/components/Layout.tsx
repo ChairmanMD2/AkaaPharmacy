@@ -42,9 +42,9 @@ const NAV: NavDef[] = [
 
 export function Logo({ size = 32 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
-      <rect width="64" height="64" rx="14" fill="var(--brand)" />
-      <path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="var(--brand-fg)" />
+    <svg width={size} height={size} viewBox="0 0 80 80" role="img" aria-label="AKAA PHARMACY Rx logo">
+      <path d="M29 4h22v24h25v22H51v26H29V50H4V28h25z" fill="#078b50" />
+      <text x="40" y="46" textAnchor="middle" fontFamily="Arial,sans-serif" fontWeight="700" fontSize="20" fill="#fff">Rx</text>
     </svg>
   );
 }
@@ -177,9 +177,9 @@ export default function Layout() {
   const paused = usePaused();
 
   const nav = NAV.filter((n) => can(profile?.role, n.feature));
-  const title = nav.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)))?.label ?? 'AkaaPharmacy';
+  const title = nav.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)))?.label ?? 'AKAA PHARMACY';
 
-  useEffect(() => { setOpen(false); document.title = `${title} · AkaaPharmacy`; }, [loc.pathname, title]);
+  useEffect(() => { setOpen(false); document.title = `${title} · AKAA PHARMACY`; }, [loc.pathname, title]);
 
   // Auto-sync: at start, when the connection returns, and every minute while online.
   useEffect(() => {
@@ -217,7 +217,7 @@ export default function Layout() {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-4 py-4"><Logo /><div><p className="font-semibold leading-tight">AkaaPharmacy</p><p className="text-xs text-muted">Pharmacy management</p></div></div>
+      <div className="flex items-center gap-2.5 px-4 py-4"><Logo /><div><p className="font-semibold leading-tight tracking-tight text-[#c52d24]">AKAA PHARMACY</p><p className="text-xs text-muted">Pharmacy management</p></div></div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
         {nav.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === '/'}
