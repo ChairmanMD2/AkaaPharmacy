@@ -120,8 +120,8 @@ export function validateRow(n: number, data: Record<string, string>): ImpRow {
   if (data.batch_number) {
     if (!isRealDate(data.expiry_date || '')) errors.push('expiry_date must be a real date (DD/MM/YYYY or YYYY-MM-DD)');
     if (!/^\d+$/.test(data.quantity || '')) errors.push('quantity must be a whole number');
-  } else if (data.quantity || data.expiry_date) {
-    errors.push('A batch number is required when quantity or expiry is supplied');
+  } else if (data.quantity || data.expiry_date || data.date_received) {
+    errors.push('A batch number is required when quantity, expiry or date received is supplied');
   }
   if (data.date_received && !isRealDate(data.date_received)) errors.push('date_received must be a real date');
   return { n, data, errors };

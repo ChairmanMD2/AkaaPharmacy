@@ -327,7 +327,7 @@ function ImportModal({ branch, onClose, onDone }: { branch: string | null; onClo
       }
       const {error:finishError}=await supabase.rpc('finish_inventory_import',{
         p_import_id:importId,p_created:total.created,p_updated:total.updated,p_batches:total.batches,
-        p_failed_rows:total.errors.length,p_errors:total.errors,
+        p_failed_rows:total.errors.length,p_errors:total.errors.slice(0,100),
       });
       if(finishError)throw finishError;
       setResult(total);setConfirmOpen(false);await loadHistory();await onDone();
