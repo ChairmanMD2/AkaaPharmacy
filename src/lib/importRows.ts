@@ -91,6 +91,14 @@ export function normaliseImportDate(value: unknown): string {
     if (excelDays >= 20000 && excelDays <= 100000) return new Date(Date.UTC(1899,11,30)+excelDays*86400000).toISOString().slice(0,10);
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const compact = text.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (compact) {
+    const year = Number(compact[1]), month = Number(compact[2]), day = Number(compact[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+      return [year, String(month).padStart(2,'0'), String(day).padStart(2,'0')].join('-');
+    }
+  }
   const numeric = text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
   if (numeric) {
     const day = Number(numeric[1]);
@@ -119,11 +127,11 @@ export function validateRow(n: number, data: Record<string, string>): ImpRow {
   }
   if (data.reorder_level && !/^\d+$/.test(data.reorder_level)) errors.push('reorder_level must be a whole number');
   if (data.requires_prescription && !/^(yes|no|y|n|true|false|1|0)$/i.test(data.requires_prescription)) errors.push('requires_prescription must be yes or no');
+  if (data.quantity && !/^\d+$/.test(data.quantity)) errors.push('quantity must be a whole number');
   if (data.batch_number) {
     if (!isRealDate(data.expiry_date || '')) errors.push('expiry_date must be a real date (DD/MM/YYYY or YYYY-MM-DD)');
-    if (!/^\d+$/.test(data.quantity || '')) errors.push('quantity must be a whole number');
-  } else if (data.quantity || data.expiry_date || data.date_received) {
-    errors.push('A batch number is required when quantity, expiry or date received is supplied');
+  } else if ((data.quantity && Number(data.quantity) > 0) || data.expiry_date || data.date_received) {
+    errors.push('A batch number is required when positive quantity, expiry or date received is supplied');
   }
   if (data.date_received && !isRealDate(data.date_received)) errors.push('date_received must be a real date');
   return { n, data, errors };
