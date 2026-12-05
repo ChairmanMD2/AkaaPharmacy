@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { Batch, Drug, PendingSale } from './types';
 
-export type OpType = 'expense.add' | 'wish.add' | 'wish.update' | 'wish.fulfil' | 'supplier.add' | 'receipt.create' | 'order.payment' | 'shift.open' | 'shift.close' | 'service.add' | 'track.points' | 'customer.profile' | 'customer.address.save' | 'customer.address.delete' | 'customer.wishlist' | 'credit.repayment' | 'inventory.import';
+export type OpType = 'expense.add' | 'wish.add' | 'wish.update' | 'wish.fulfil' | 'supplier.add' | 'receipt.create' | 'order.payment' | 'shift.open' | 'shift.close' | 'service.add' | 'track.points' | 'customer.profile' | 'customer.address.save' | 'customer.address.delete' | 'customer.wishlist' | 'credit.repayment' | 'inventory.import' | 'customer.payment.submit';
 export interface OutboxOp {
   id: string;
   type: OpType;
