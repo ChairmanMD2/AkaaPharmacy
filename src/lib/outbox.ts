@@ -35,6 +35,8 @@ export const handlers: Record<OpType, Handler> = {
   'shift.open': async (p) => { const { error } = await supabase.rpc('open_shift', { p_float: p.float, p_id: p.id, p_opened_at: p.opened_at }); if (error) throw error; },
   'shift.close': async (p) => { const { error } = await supabase.rpc('close_shift', { p_shift: p.id, p_counted: p.counted, p_note: p.note ?? null, p_closed_at: p.closed_at }); if (error) throw error; },
   'customer.profile': async (p) => {
+    const {data:{user},error:userError}=await supabase.auth.getUser();
+    if(userError||user?.id!==p.user_id)throw new Error('This queued profile change belongs to a different signed-in account. Sign in as its original owner to sync it.');
     const { error } = await supabase.rpc('customer_update_profile', { p_full_name: p.full_name, p_phone: p.phone ?? null });
     if (error) throw error;
   },
@@ -59,6 +61,8 @@ export const handlers: Record<OpType, Handler> = {
     }
   },
   'credit.repayment': async (p) => {
+    const {data:{user},error:userError}=await supabase.auth.getUser();
+    if(userError||user?.id!==p.recorded_by)throw new Error('This queued repayment belongs to a different staff account. Sign in as its recorder to sync it.');
     const { error } = await supabase.rpc('record_credit_repayment', {
       p_account: p.account_id, p_amount: p.amount, p_method: p.method,
       p_reference: p.reference ?? null, p_note: p.note ?? null, p_client_id: p.client_id,
@@ -66,6 +70,8 @@ export const handlers: Record<OpType, Handler> = {
     if (error) throw error;
   },
   'inventory.import': async (p) => {
+    const {data:{user},error:userError}=await supabase.auth.getUser();
+    if(userError||user?.id!==p.user_id)throw new Error('This queued inventory import belongs to a different staff account. Sign in as its original owner to sync it.');
     const { data: importId, error: beginError } = await supabase.rpc('begin_inventory_import_v2', {
       p_branch: p.branch_id, p_source_file: p.source_file, p_source_format: p.source_format,
       p_file_size_bytes: p.file_size_bytes, p_total_rows: p.total_rows, p_valid_rows: p.rows.length,
@@ -90,6 +96,7 @@ export const handlers: Record<OpType, Handler> = {
       p_errors: totals.errors.slice(0, 100),
     });
     if (finishError) throw finishError;
+    await db.meta.put({key:'inventory.import.result.'+p.client_id,value:{...totals,finished_at:new Date().toISOString()}});
   },
 };
 
