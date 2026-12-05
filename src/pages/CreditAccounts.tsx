@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, CreditCard, Download, FileText, Printer, RefreshCw, Search, ShieldCheck, Wallet, X } from 'lucide-react';
-import { supabase, errMsg } from '../lib/supabase';
+import { supabase, errMsg, isNetworkError } from '../lib/supabase';
+import { db } from '../lib/db';
+import { useOnline } from '../lib/hooks';
+import { runOrQueue, pushOutbox } from '../lib/outbox';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useAuth } from '../lib/auth';
 import { useToast } from '../components/toast';
 import { fmtDateTime, money } from '../lib/format';
@@ -32,6 +36,8 @@ const csvCell=(v:unknown)=>'"'+String(v??'').replace(/"/g,'""')+'"';
 export default function CreditAccounts(){
   const {profile}=useAuth();
   const toast=useToast();
+  const online=useOnline();
+  const localBranches=useLiveQuery(()=>db.branches.toArray(),[] ,[]);
   const [branches,setBranches]=useState<Branch[]>([]);
   const [branchId,setBranchId]=useState(profile?.branch_id||'');
   const [branchLoading,setBranchLoading]=useState(false);
@@ -67,38 +73,68 @@ export default function CreditAccounts(){
   useEffect(()=>{
     if(!isAdmin)return;
     let live=true;
+    if(!online){
+      setBranches((localBranches||[]) as Branch[]);
+      return;
+    }
     setBranchLoading(true);
     supabase.from('branches').select('id,name,code').eq('is_active',true).order('name').then(({data,error})=>{
       if(!live)return;
-      if(error)toast(errMsg(error),'error');else setBranches((data||[]) as Branch[]);
+      if(error){if(isNetworkError(error))setBranches((localBranches||[]) as Branch[]);else toast(errMsg(error),'error');}
+      else{const rows=(data||[]) as Branch[];setBranches(rows);void db.transaction('rw',db.branches,async()=>{await db.branches.clear();await db.branches.bulkPut(rows);});}
       setBranchLoading(false);
     });
     return()=>{live=false;};
-  },[isAdmin,toast]);
+  },[isAdmin,online,localBranches,toast]);
 
   useEffect(()=>{if(!isAdmin&&profile?.branch_id)setBranchId(profile.branch_id);},[isAdmin,profile?.branch_id]);
 
   const loadDashboard=useCallback(async()=>{
-    if(!branchId)return;
+    if(!branchId||!profile?.id)return;
     setLoadingDashboard(true);
+    const cacheKey='credit.dashboard.'+profile.id+'.'+branchId;
+    if(!online){
+      const cached=await db.cache.get(cacheKey);
+      if(cached){setReport(cached.data.report);setPending(cached.data.pending||[]);setOverdue(cached.data.overdue||[]);}
+      setLoadingDashboard(false);return;
+    }
     const [stats,wait,late]=await Promise.all([
       supabase.rpc('credit_account_report',{p_branch:branchId}),
       supabase.from('customer_credit_repayments').select('*').eq('branch_id',branchId).eq('status','pending_verification').order('created_at',{ascending:true}),
       supabase.from('customer_credit_overdue_sales').select('*').eq('branch_id',branchId).order('due_date',{ascending:true}),
     ]);
-    if(stats.error)toast(errMsg(stats.error),'error');else setReport(Array.isArray(stats.data)?stats.data[0]||null:stats.data);
-    if(wait.error)toast(errMsg(wait.error),'error');else setPending((wait.data||[]) as Repayment[]);
-    if(late.error)toast(errMsg(late.error),'error');else setOverdue(late.data||[]);
+    if(stats.error){if(isNetworkError(stats.error)){const cached=await db.cache.get(cacheKey);if(cached){setReport(cached.data.report);setPending(cached.data.pending||[]);setOverdue(cached.data.overdue||[]);}}else toast(errMsg(stats.error),'error');}
+    else{
+      const snapshot={report:Array.isArray(stats.data)?stats.data[0]||null:stats.data,pending:(wait.data||[]) as Repayment[],overdue:late.data||[]};
+      setReport(snapshot.report);if(!wait.error)setPending(snapshot.pending);if(!late.error)setOverdue(snapshot.overdue);
+      await db.cache.put({key:cacheKey,data:snapshot,at:new Date().toISOString()});
+    }
     setLoadingDashboard(false);
-  },[branchId,toast]);
+  },[branchId,profile?.id,online,toast]);
 
   const runSearch=useCallback(async()=>{
     if(!branchId||!query.trim()){setMatches([]);return;}
     setSearching(true);
+    const cacheKey='credit.customers.'+branchId;
+    if(!online){
+      const cached=await db.cache.get(cacheKey);
+      const list=(cached?.data||[]) as CustomerHit[];
+      const q=query.trim().toLowerCase();
+      setMatches(list.filter(hit=>[hit.full_name,hit.phone||'',hit.customer_id,hit.account_id||''].join(' ').toLowerCase().includes(q)).slice(0,30));
+      setSearching(false);return;
+    }
     const {data,error}=await supabase.rpc('search_credit_customers',{p_query:query.trim(),p_branch:branchId});
-    if(error)toast(errMsg(error),'error');else setMatches((data||[]) as CustomerHit[]);
+    if(error){if(isNetworkError(error)){const cached=await db.cache.get(cacheKey);const list=(cached?.data||[]) as CustomerHit[];const q=query.trim().toLowerCase();setMatches(list.filter(hit=>[hit.full_name,hit.phone||'',hit.customer_id,hit.account_id||''].join(' ').toLowerCase().includes(q)).slice(0,30));}else toast(errMsg(error),'error');}
+    else{
+      const hits=(data||[]) as CustomerHit[];
+      const old=((await db.cache.get(cacheKey))?.data||[]) as CustomerHit[];
+      const merged=new Map(old.map(hit=>[hit.customer_id,hit]));
+      hits.forEach(hit=>merged.set(hit.customer_id,hit));
+      await db.cache.put({key:cacheKey,data:Array.from(merged.values()).slice(-500),at:new Date().toISOString()});
+      setMatches(hits);
+    }
     setSearching(false);
-  },[branchId,query,toast]);
+  },[branchId,query,online,toast]);
 
   useEffect(()=>{
     const id=window.setTimeout(()=>{void runSearch();},260);
@@ -108,22 +144,47 @@ export default function CreditAccounts(){
   const loadAccount=useCallback(async(row:CustomerHit)=>{
     setSelected(row);
     setBalance(null);setLedger([]);setRepayments([]);
-    if(!row.account_id)return;
+    if(!row.account_id||!profile?.id)return;
     setLoadingAccount(true);
+    const cacheKey='credit.account.'+profile.id+'.'+row.account_id;
+    if(!online){
+      const cached=await db.cache.get(cacheKey);
+      if(cached){setBalance(cached.data.balance);setLedger(cached.data.ledger||[]);setRepayments(cached.data.repayments||[]);}
+      setLoadingAccount(false);return;
+    }
     const [b,l,r]=await Promise.all([
       supabase.from('customer_credit_balances').select('*').eq('account_id',row.account_id).maybeSingle(),
       supabase.from('customer_credit_ledger').select('*').eq('account_id',row.account_id).order('created_at',{ascending:true}).order('id',{ascending:true}),
       supabase.from('customer_credit_repayments').select('*').eq('account_id',row.account_id).order('created_at',{ascending:false}),
     ]);
-    if(b.error)toast(errMsg(b.error),'error');else setBalance(b.data as Balance|null);
-    if(l.error)toast(errMsg(l.error),'error');else setLedger((l.data||[]) as LedgerRow[]);
-    if(r.error)toast(errMsg(r.error),'error');else setRepayments((r.data||[]) as Repayment[]);
+    if(b.error||l.error||r.error){
+      const error=b.error||l.error||r.error;
+      if(error&&isNetworkError(error)){const cached=await db.cache.get(cacheKey);if(cached){setBalance(cached.data.balance);setLedger(cached.data.ledger||[]);setRepayments(cached.data.repayments||[]);}}
+      else if(error)toast(errMsg(error),'error');
+    }else{
+      const snapshot={balance:b.data as Balance|null,ledger:(l.data||[]) as LedgerRow[],repayments:(r.data||[]) as Repayment[]};
+      setBalance(snapshot.balance);setLedger(snapshot.ledger);setRepayments(snapshot.repayments);
+      await db.cache.put({key:cacheKey,data:snapshot,at:new Date().toISOString()});
+    }
     setLoadingAccount(false);
-  },[toast]);
+  },[profile?.id,online,toast]);
 
   useEffect(()=>{void loadDashboard();},[loadDashboard]);
+  useEffect(()=>{
+    if(!online)return;
+    let active=true;
+    (async()=>{
+      await pushOutbox();
+      if(!active)return;
+      await loadDashboard();
+      if(selected)await loadAccount(selected);
+      if(query.trim())await runSearch();
+    })();
+    return()=>{active=false;};
+  },[online,loadDashboard,loadAccount,runSearch,query]);
 
   const openAccount=async(customerId:string)=>{
+    if(!online)return toast('Reconnect to approve or modify financial records.','error');
     if(!branchId)return toast('Choose a branch first.','error');
     const limit=Number(creditLimit);
     if(!Number.isFinite(limit)||limit<=0)return toast('Enter a credit limit above zero.','error');
@@ -142,6 +203,7 @@ export default function CreditAccounts(){
   };
 
   const createCustomer=async()=>{
+    if(!online)return toast('Reconnect to approve or modify financial records.','error');
     if(!newName.trim()||newName.trim().length<2)return toast('Enter the customer’s full name.','error');
     if(!newPhone.trim())return toast('Enter a contact phone number.','error');
     if(!branchId)return toast('Choose a branch first.','error');
@@ -167,21 +229,34 @@ export default function CreditAccounts(){
   };
 
   const recordRepayment=async()=>{
-    if(!selected?.account_id)return toast('Select an active credit account.','error');
+    if(!selected?.account_id||!profile?.id)return toast('Select an active credit account.','error');
     const amount=Number(repayAmount);
     if(!Number.isFinite(amount)||amount<=0)return toast('Enter a repayment amount above zero.','error');
+    if(balance&&amount>Number(balance.balance))return toast('Repayment exceeds the currently displayed outstanding balance.','error');
     if(repayMethod!=='cash'&&!repayRef.trim())return toast('Enter the payment reference.','error');
     setBusy(true);
-    const {error}=await supabase.rpc('record_credit_repayment',{
-      p_account:selected.account_id,p_amount:amount,p_method:repayMethod,p_reference:repayRef.trim()||null,
-      p_note:repayNote.trim()||null,p_client_id:crypto.randomUUID(),
-    });
-    if(error)toast(errMsg(error),'error');
-    else{setRepayAmount('');setRepayRef('');setRepayNote('');toast(repayMethod==='cash'?'Cash repayment posted to the account.':'Repayment recorded for verification.','ok');await loadAccount(selected);await loadDashboard();}
+    const clientId=crypto.randomUUID();
+    const saved=await runOrQueue('credit.repayment',{
+      account_id:selected.account_id,amount,method:repayMethod,reference:repayRef.trim()||null,
+      note:repayNote.trim()||null,client_id:clientId,recorded_by:profile.id,
+    },'Customer credit repayment '+fmt(amount));
+    if(saved.error)toast(saved.error,'error');
+    else{
+      setRepayAmount('');setRepayRef('');setRepayNote('');
+      if(saved.queued){
+        const local:Repayment={id:clientId,account_id:selected.account_id,branch_id:branchId,amount,method:repayMethod,reference:repayRef.trim()||null,status:'queued_offline',note:repayNote.trim()||'Awaiting server validation after reconnect',recorded_by:profile.id,verified_by:null,verified_at:null,ledger_posted_at:null,created_at:new Date().toISOString()};
+        setRepayments(rows=>[local,...rows]);
+        toast('Repayment saved offline. The ledger will change only after the server validates it on reconnect.','ok');
+      }else{
+        toast(repayMethod==='cash'?'Cash repayment posted to the account.':'Repayment recorded for verification.','ok');
+        await loadAccount(selected);await loadDashboard();
+      }
+    }
     setBusy(false);
   };
 
   const verifyRepayment=async(id:string,accept:boolean)=>{
+    if(!online)return toast('Reconnect to approve or modify financial records.','error');
     const note=window.prompt(accept?'Verification note (optional):':'Reason for rejecting this repayment:')||'';
     if(!accept&&!note.trim())return;
     setBusy(true);
@@ -191,6 +266,7 @@ export default function CreditAccounts(){
   };
 
   const adjust=async()=>{
+    if(!online)return toast('Reconnect to approve or modify financial records.','error');
     if(!selected?.account_id)return toast('Select an active credit account.','error');
     const amount=Number(adjustAmount);
     if(!Number.isFinite(amount)||amount<=0||!adjustReason.trim())return toast('Enter an amount and a clear adjustment reason.','error');
@@ -204,6 +280,7 @@ export default function CreditAccounts(){
   };
 
   const reverseEntry=async(row:LedgerRow)=>{
+    if(!online)return toast('Reconnect to approve or modify financial records.','error');
     const reason=window.prompt('Reason for reversing this ledger entry:')||'';
     if(!reason.trim())return;
     setBusy(true);
@@ -213,6 +290,7 @@ export default function CreditAccounts(){
   };
 
   const reverseSale=async(row:LedgerRow)=>{
+    if(!online)return toast('Reconnect to approve or modify financial records.','error');
     const reason=window.prompt('Reason for voiding this credit sale (stock will be returned to inventory):')||'';
     if(!reason.trim()||!row.sale_id)return;
     setBusy(true);
@@ -238,6 +316,7 @@ export default function CreditAccounts(){
   if(!canManage)return <div className="mx-auto max-w-xl rounded-2xl border border-line bg-surface p-6"><ShieldCheck className="mb-3 text-muted" size={28}/><h1 className="text-lg font-semibold">Restricted financial workspace</h1><p className="mt-2 text-sm text-muted">Customer credit accounts are available to administrators and pharmacists only.</p></div>;
 
   return <div className="mx-auto max-w-7xl space-y-5 pb-10">
+    {!online&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">Offline mode: cached account balances, statements, repayments and branch reports are read-only snapshots. New repayments can be recorded locally and will be validated by the server when the connection returns. Verification, adjustments, account creation and reversals require a live connection.</div>}
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div><p className="text-xs font-semibold uppercase tracking-widest text-brand">Accounts receivable</p><h1 className="mt-1 text-2xl font-bold">Customer credit accounts</h1><p className="mt-1 max-w-2xl text-sm text-muted">Branch-specific credit limits, repayments and a permanent transaction ledger.</p></div>
       <button onClick={()=>void loadDashboard()} disabled={loadingDashboard||!branchId} className="inline-flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-medium hover:bg-surface2 disabled:opacity-50"><RefreshCw size={15}/>{loadingDashboard?'Refreshing…':'Refresh figures'}</button>
@@ -286,8 +365,8 @@ export default function CreditAccounts(){
           </div>
           {balance&&<>
             <div className="grid gap-4 lg:grid-cols-2">
-              <div className="rounded-xl border border-line bg-surface p-4"><h3 className="flex items-center gap-2 font-semibold"><Wallet size={16}/>Record repayment</h3><p className="mt-1 text-xs text-muted">Cash posts immediately. Bank transfer and POS terminal remain pending until verified.</p><div className="mt-3 grid grid-cols-2 gap-2"><input inputMode="decimal" value={repayAmount} onChange={e=>setRepayAmount(e.target.value)} placeholder="Amount" className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"/><select value={repayMethod} onChange={e=>setRepayMethod(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-2 text-sm"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="pos_terminal">POS terminal</option></select></div>{repayMethod!=='cash'&&<input value={repayRef} onChange={e=>setRepayRef(e.target.value)} placeholder="Payment reference" className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/>}<input value={repayNote} onChange={e=>setRepayNote(e.target.value)} placeholder="Note (optional)" className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/><button onClick={()=>void recordRepayment()} disabled={busy} className="mt-3 w-full rounded-lg bg-brand px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Record repayment</button></div>
-              <div className="rounded-xl border border-line bg-surface p-4"><h3 className="font-semibold">Account adjustment</h3><p className="mt-1 text-xs text-muted">Use only for a documented correction. The original ledger is never overwritten.</p><div className="mt-3 grid grid-cols-2 gap-2"><select value={adjustKind} onChange={e=>setAdjustKind(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-2 text-sm"><option value="debit">Increase debt</option><option value="credit">Reduce debt</option></select><input inputMode="decimal" value={adjustAmount} onChange={e=>setAdjustAmount(e.target.value)} placeholder="Amount" className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"/></div>{adjustKind==='debit'&&<label className="mt-2 block text-xs text-muted">Due date<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/></label>}<textarea value={adjustReason} onChange={e=>setAdjustReason(e.target.value)} placeholder="Reason (required)" rows={2} className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/><button onClick={()=>void adjust()} disabled={busy} className="mt-2 w-full rounded-lg border border-line px-3 py-2.5 text-sm font-semibold disabled:opacity-50">Post adjustment</button></div>
+              <div className="rounded-xl border border-line bg-surface p-4"><h3 className="flex items-center gap-2 font-semibold"><Wallet size={16}/>Record repayment</h3><p className="mt-1 text-xs text-muted">Cash posts immediately. Bank transfer and POS terminal remain pending until verified.</p><div className="mt-3 grid grid-cols-2 gap-2"><input inputMode="decimal" value={repayAmount} onChange={e=>setRepayAmount(e.target.value)} placeholder="Amount" className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"/><select value={repayMethod} onChange={e=>setRepayMethod(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-2 text-sm"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="pos_terminal">POS terminal</option></select></div>{repayMethod!=='cash'&&<input value={repayRef} onChange={e=>setRepayRef(e.target.value)} placeholder="Payment reference" className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/>}<input value={repayNote} onChange={e=>setRepayNote(e.target.value)} placeholder="Note (optional)" className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/><button onClick={()=>void recordRepayment()} disabled={busy||!online} className="mt-3 w-full rounded-lg bg-brand px-3 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Record repayment</button></div>
+              <div className="rounded-xl border border-line bg-surface p-4"><h3 className="font-semibold">Account adjustment</h3><p className="mt-1 text-xs text-muted">Use only for a documented correction. The original ledger is never overwritten.</p><div className="mt-3 grid grid-cols-2 gap-2"><select value={adjustKind} onChange={e=>setAdjustKind(e.target.value)} className="rounded-lg border border-line bg-surface px-2 py-2 text-sm"><option value="debit">Increase debt</option><option value="credit">Reduce debt</option></select><input inputMode="decimal" value={adjustAmount} onChange={e=>setAdjustAmount(e.target.value)} placeholder="Amount" className="rounded-lg border border-line bg-surface px-3 py-2 text-sm"/></div>{adjustKind==='debit'&&<label className="mt-2 block text-xs text-muted">Due date<input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/></label>}<textarea value={adjustReason} onChange={e=>setAdjustReason(e.target.value)} placeholder="Reason (required)" rows={2} className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/><button onClick={()=>void adjust()} disabled={busy||!online} className="mt-2 w-full rounded-lg border border-line px-3 py-2.5 text-sm font-semibold disabled:opacity-50">Post adjustment</button></div>
             </div>
             <div className="rounded-xl border border-line bg-surface p-4">
               <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Account statement</h3><p className="mt-1 text-xs text-muted">Original charges, verified payments, repayments, adjustments and reversals.</p></div><div className="flex gap-2 print:hidden"><button onClick={exportStatement} className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-2 text-xs font-semibold"><Download size={14}/>CSV</button><button onClick={()=>window.print()} className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-2 text-xs font-semibold"><Printer size={14}/>Print</button></div></div>
@@ -299,7 +378,7 @@ export default function CreditAccounts(){
       </section>
     </div>
     <section className="grid gap-4 xl:grid-cols-2">
-      <div className="rounded-xl border border-line bg-surface p-4"><h2 className="font-semibold">Repayments awaiting verification <span className="ml-1 rounded-full bg-warnsoft px-2 py-0.5 text-xs text-warn">{pending.length}</span></h2>{pending.length?<div className="mt-2 divide-y divide-line">{pending.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{fmt(r.amount)}</p><p className="text-xs text-muted">{r.method} · {r.reference||'No reference'} · {fmtDateTime(r.created_at)}</p></div><div className="flex gap-2"><button onClick={()=>void verifyRepayment(r.id,true)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg bg-ok px-3 py-2 text-xs font-semibold text-white"><Check size={13}/>Verify</button><button onClick={()=>void verifyRepayment(r.id,false)} disabled={busy} className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold"><X size={13}/>Reject</button></div></div>)}</div>:<p className="mt-2 text-sm text-muted">No bank transfer or POS repayments are waiting for verification.</p>}</div>
+      <div className="rounded-xl border border-line bg-surface p-4"><h2 className="font-semibold">Repayments awaiting verification <span className="ml-1 rounded-full bg-warnsoft px-2 py-0.5 text-xs text-warn">{pending.length}</span></h2>{pending.length?<div className="mt-2 divide-y divide-line">{pending.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{fmt(r.amount)}</p><p className="text-xs text-muted">{r.method} · {r.reference||'No reference'} · {fmtDateTime(r.created_at)}</p></div><div className="flex gap-2"><button onClick={()=>void verifyRepayment(r.id,true)} disabled={!online||busy} className="inline-flex items-center gap-1 rounded-lg bg-ok px-3 py-2 text-xs font-semibold text-white"><Check size={13}/>Verify</button><button onClick={()=>void verifyRepayment(r.id,false)} disabled={!online||busy} className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold"><X size={13}/>Reject</button></div></div>)}</div>:<p className="mt-2 text-sm text-muted">No bank transfer or POS repayments are waiting for verification.</p>}</div>
       <div className="rounded-xl border border-line bg-surface p-4"><h2 className="font-semibold">Overdue credit invoices <span className="ml-1 rounded-full bg-badsoft px-2 py-0.5 text-xs text-bad">{overdue.length}</span></h2>{overdue.length?<div className="mt-2 max-h-72 overflow-auto divide-y divide-line">{overdue.map((o:any)=><div key={o.sale_id} className="flex justify-between gap-3 py-2 text-sm"><div><b>{o.receipt_no||o.sale_id}</b><p className="text-xs text-muted">Due {o.due_date}</p></div><b className="tnum">{fmt(o.outstanding)}</b></div>)}</div>:<p className="mt-2 text-sm text-muted">No overdue credit invoices for this branch.</p>}</div>
     </section>
     <p className="flex items-start gap-2 text-xs text-muted"><AlertTriangle size={15} className="mt-0.5 shrink-0"/>Financial entries are written by controlled database functions. Posted ledger rows cannot be edited or deleted; corrections require a separately recorded reversal with a reason.</p>
