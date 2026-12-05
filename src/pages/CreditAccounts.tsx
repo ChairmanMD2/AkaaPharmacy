@@ -131,7 +131,7 @@ export default function CreditAccounts(){
     const {data,error}=await supabase.rpc('open_customer_credit_account',{p_customer_id:customerId,p_credit_limit:limit,p_branch:branchId});
     if(error)toast(errMsg(error),'error');
     else{
-      toast('Customer credit account is open.','success');
+      toast('Customer credit account is open.','ok');
       const {data:found,error:searchError}=await supabase.rpc('search_credit_customers',{p_query:customerId,p_branch:branchId});
       if(searchError)toast(errMsg(searchError),'error');
       const hit=(found||[]).find((x:CustomerHit)=>x.customer_id===customerId);
@@ -161,7 +161,7 @@ export default function CreditAccounts(){
       setSelected(row);setQuery(row.full_name);setMatches([row]);
       setNewName('');setNewPhone('');setNewEmail('');setNewAddress('');
       await loadAccount(row);await loadDashboard();
-      toast(existing?'Existing customer account opened.':'Customer and credit account created.','success');
+      toast(existing?'Existing customer account opened.':'Customer and credit account created.','ok');
     }catch(e){toast(errMsg(e),'error');}
     finally{setBusy(false);}
   };
@@ -177,7 +177,7 @@ export default function CreditAccounts(){
       p_note:repayNote.trim()||null,p_client_id:crypto.randomUUID(),
     });
     if(error)toast(errMsg(error),'error');
-    else{setRepayAmount('');setRepayRef('');setRepayNote('');toast(repayMethod==='cash'?'Cash repayment posted to the account.':'Repayment recorded for verification.','success');await loadAccount(selected);await loadDashboard();}
+    else{setRepayAmount('');setRepayRef('');setRepayNote('');toast(repayMethod==='cash'?'Cash repayment posted to the account.':'Repayment recorded for verification.','ok');await loadAccount(selected);await loadDashboard();}
     setBusy(false);
   };
 
@@ -186,7 +186,7 @@ export default function CreditAccounts(){
     if(!accept&&!note.trim())return;
     setBusy(true);
     const {error}=await supabase.rpc('verify_credit_repayment',{p_repayment:id,p_accept:accept,p_note:note.trim()||null});
-    if(error)toast(errMsg(error),'error');else{toast(accept?'Repayment verified and posted.':'Repayment rejected.','success');if(selected?.account_id)await loadAccount(selected);await loadDashboard();}
+    if(error)toast(errMsg(error),'error');else{toast(accept?'Repayment verified and posted.':'Repayment rejected.','ok');if(selected?.account_id)await loadAccount(selected);await loadDashboard();}
     setBusy(false);
   };
 
@@ -199,7 +199,7 @@ export default function CreditAccounts(){
       p_account:selected.account_id,p_debit:adjustKind==='debit'?amount:0,p_credit:adjustKind==='credit'?amount:0,
       p_reason:adjustReason.trim(),p_due_date:adjustKind==='debit'?dueDate:null,
     });
-    if(error)toast(errMsg(error),'error');else{setAdjustAmount('');setAdjustReason('');toast('Adjustment added to the immutable ledger.','success');await loadAccount(selected);await loadDashboard();}
+    if(error)toast(errMsg(error),'error');else{setAdjustAmount('');setAdjustReason('');toast('Adjustment added to the immutable ledger.','ok');await loadAccount(selected);await loadDashboard();}
     setBusy(false);
   };
 
@@ -208,7 +208,7 @@ export default function CreditAccounts(){
     if(!reason.trim())return;
     setBusy(true);
     const {error}=await supabase.rpc('reverse_customer_credit_entry',{p_entry:row.id,p_reason:reason.trim()});
-    if(error)toast(errMsg(error),'error');else{toast('A reversal entry has been recorded. The original entry remains unchanged.','success');await loadAccount(selected!);await loadDashboard();}
+    if(error)toast(errMsg(error),'error');else{toast('A reversal entry has been recorded. The original entry remains unchanged.','ok');await loadAccount(selected!);await loadDashboard();}
     setBusy(false);
   };
 
@@ -217,7 +217,7 @@ export default function CreditAccounts(){
     if(!reason.trim()||!row.sale_id)return;
     setBusy(true);
     const {error}=await supabase.rpc('reverse_customer_credit_sale',{p_sale:row.sale_id,p_reason:reason.trim()});
-    if(error)toast(errMsg(error),'error');else{toast('Credit sale voided and the ledger reversal recorded. Any verified payments remain as a customer credit.','success');await loadAccount(selected!);await loadDashboard();}
+    if(error)toast(errMsg(error),'error');else{toast('Credit sale voided and the ledger reversal recorded. Any verified payments remain as a customer credit.','ok');await loadAccount(selected!);await loadDashboard();}
     setBusy(false);
   };
 
