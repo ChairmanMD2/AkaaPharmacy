@@ -23,6 +23,7 @@ describe('source inventory import compatibility', () => {
   it('does not interpret 0/1 date placeholders as dates', () => {
     expect(normaliseImportDate('0')).toBe('');
     expect(normaliseImportDate('1')).toBe('');
+    expect(normaliseImportDate('200')).toBe('');
     expect(normaliseImportDate('20261205')).toBe('2026-12-05');
   });
 
@@ -35,6 +36,16 @@ describe('source inventory import compatibility', () => {
     expect(rows[0].data.cost_price).toBe('170.00');
     expect(rows[0].data.selling_price).toBe('220.00');
     expect(rows[0].errors.join(' ')).toContain('expiry_date must be a real date');
+  });
+
+  it('allows catalogue-only rows with zero quantity and no batch', () => {
+    const mapping = inferMapping(header);
+    const rows = buildImportRows([header, [
+      'CATALOGUE ITEM','0','','MEDICINES','100.00','150.00','0.00','0.00','0.00','0.00','0','0','0','0',
+    ]], true, mapping);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].errors).toHaveLength(0);
+    expect(rows[0].data.quantity).toBe('0');
   });
 
   it('preserves pack/carton fields as extra metadata', () => {
