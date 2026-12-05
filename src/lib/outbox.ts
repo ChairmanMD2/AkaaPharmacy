@@ -60,6 +60,20 @@ export const handlers: Record<OpType, Handler> = {
       if (error) throw error;
     }
   },
+  'customer.payment.submit': async (p) => {
+    const {data:{user},error:userError}=await supabase.auth.getUser();
+    if(userError||user?.id!==p.user_id)throw new Error('This queued payment reference belongs to a different customer account. Sign in as its original owner to sync it.');
+    const {data:orders,error:ordersError}=await supabase.rpc('customer_my_orders');
+    if(ordersError)throw ordersError;
+    const current=(Array.isArray(orders)?orders:[]).find((o:any)=>o.id===p.order_id);
+    if(!current)throw new Error('The order linked to this queued payment reference could not be found.');
+    if(current.customer_payment_submitted_at){
+      if(current.customer_payment_method===p.method&&current.customer_payment_reference===p.reference)return;
+      throw new Error('A different payment reference is already awaiting pharmacy review for this order.');
+    }
+    const {error}=await supabase.rpc('customer_submit_payment',{p_order:p.order_id,p_method:p.method,p_reference:p.reference});
+    if(error)throw error;
+  },
   'credit.repayment': async (p) => {
     const {data:{user},error:userError}=await supabase.auth.getUser();
     if(userError||user?.id!==p.recorded_by)throw new Error('This queued repayment belongs to a different staff account. Sign in as its recorder to sync it.');
