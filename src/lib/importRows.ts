@@ -37,14 +37,14 @@ const ALIASES: Record<ImportField,string[]> = {
   nafdac_number:['nafdac number','nafdac no','nafdac registration','registration number'],
   barcode:['barcode','bar code','ean','ean code','upc'],
   unit_type:['sales unit','sale unit','unit type','unit','packaging unit','selling unit','pack size'],
-  cost_price:['unit cost','cost price','cost','purchase price','buying price','unit purchase price'],
-  selling_price:['selling price','retail price','unit selling price','price','selling rate'],
+  cost_price:['unit cost','cost price','cost','purchase price','buying price','unit purchase price','ucp','unit cost price'],
+  selling_price:['selling price','retail price','unit selling price','price','selling rate','usp','unit selling price usp'],
   wholesale_price:['wholesale price','wholesale rate','trade price'],
   reorder_level:['reorder level','reorder quantity','minimum stock','min stock'],
   requires_prescription:['requires prescription','prescription required','prescription only','rx'],
   batch_number:['batch number','batch no','batch','lot number','lot no','lot'],
   expiry_date:['expiry date','expiry','exp date','expiration date','date of expiry'],
-  quantity:['quantity','qty','stock quantity','stock','closing stock','balance','available quantity'],
+  quantity:['quantity','qty','stock quantity','stock','closing stock','balance','available quantity','qty in units','quantity in units','qty units'],
   date_received:['date received','received date','date of receipt','received at','date stocked','stock received date'],
 };
 
@@ -84,11 +84,21 @@ export function emptyMapping(): ImportMapping {
 export function normaliseImportDate(value: unknown): string {
   const text = normaliseCell(value);
   if (!text) return '';
+  // The source export uses 0/1 as missing-date placeholders, not real dates.
+  if (/^\d{1,4}(?:\.0+)?$/.test(text)) return '';
   if (/^\d{5}(\.\d+)?$/.test(text)) {
     const excelDays = Number(text);
     if (excelDays >= 20000 && excelDays <= 100000) return new Date(Date.UTC(1899,11,30)+excelDays*86400000).toISOString().slice(0,10);
   }
   if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+  const compact = text.match(/^(\d{4})(\d{2})(\d{2})$/);
+  if (compact) {
+    const year = Number(compact[1]), month = Number(compact[2]), day = Number(compact[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day) {
+      return [year, String(month).padStart(2,'0'), String(day).padStart(2,'0')].join('-');
+    }
+  }
   const numeric = text.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
   if (numeric) {
     const day = Number(numeric[1]);
@@ -111,17 +121,17 @@ function isRealDate(value: string): boolean {
 
 export function validateRow(n: number, data: Record<string, string>): ImpRow {
   const errors: string[] = [];
-  if (!data.name) errors.push('Item name is required');
+  if (!data.name) errors.push('name is required');
   for (const key of ['cost_price','selling_price','wholesale_price']) {
     if (data[key] && (!Number.isFinite(Number(data[key])) || Number(data[key]) < 0)) errors.push(`${key} must be a finite non-negative number`);
   }
   if (data.reorder_level && !/^\d+$/.test(data.reorder_level)) errors.push('reorder_level must be a whole number');
   if (data.requires_prescription && !/^(yes|no|y|n|true|false|1|0)$/i.test(data.requires_prescription)) errors.push('requires_prescription must be yes or no');
+  if (data.quantity && !/^\d+$/.test(data.quantity)) errors.push('quantity must be a whole number');
   if (data.batch_number) {
     if (!isRealDate(data.expiry_date || '')) errors.push('expiry_date must be a real date (DD/MM/YYYY or YYYY-MM-DD)');
-    if (!/^\d+$/.test(data.quantity || '')) errors.push('quantity must be a whole number');
-  } else if (data.quantity || data.expiry_date || data.date_received) {
-    errors.push('A batch number is required when quantity, expiry or date received is supplied');
+  } else if ((data.quantity && Number(data.quantity) > 0) || data.expiry_date || data.date_received) {
+    errors.push('batch_number is required when positive quantity, expiry or date received is supplied');
   }
   if (data.date_received && !isRealDate(data.date_received)) errors.push('date_received must be a real date');
   return { n, data, errors };
@@ -140,7 +150,11 @@ export function buildImportRows(
     for (const field of COLS) {
       const column = mapping[field];
       const raw = column == null ? '' : normaliseCell(source[column]);
-      data[field] = field === 'expiry_date' || field === 'date_received' ? normaliseImportDate(raw) : raw;
+      data[field] = field === 'expiry_date' || field === 'date_received'
+        ? normaliseImportDate(raw)
+        : ['cost_price','selling_price','wholesale_price','reorder_level','quantity'].includes(field)
+          ? raw.replace(/[₦,\s]/g, '')
+          : raw;
     }
     const usedColumns = new Set(Object.values(mapping).filter((column): column is number => column !== null));
     const sourceLabels = headerRow ? table[0] : source.map((_, column) => `Column ${column+1}`);
