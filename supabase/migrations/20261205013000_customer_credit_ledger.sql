@@ -62,7 +62,7 @@ create unique index if not exists customer_credit_ledger_sale_charge
 create unique index if not exists customer_credit_ledger_payment
   on public.customer_credit_ledger(payment_id) where payment_id is not null;
 create unique index if not exists customer_credit_ledger_repayment
-  on public.customer_credit_ledger(repayment_id) where repayment_id is not null;
+  on public.customer_credit_ledger(repayment_id) where repayment_id is not null and entry_type = 'repayment';
 create unique index if not exists customer_credit_ledger_reversal
   on public.customer_credit_ledger(reverses_entry_id) where reverses_entry_id is not null;
 create index if not exists customer_credit_ledger_account_created
@@ -261,6 +261,8 @@ declare
   v_result jsonb;
   v_balance numeric(12,2);
   v_verified numeric(12,2);
+  v_payment_remaining numeric(12,2);
+  v_applied numeric(12,2);
   v_note text;
   v_payment record;
 begin
@@ -292,7 +294,7 @@ begin
 
   select coalesce(sum(debit-credit),0) into v_balance
     from public.customer_credit_ledger where account_id=v_account.id;
-  select coalesce(sum(amount),0) into v_verified
+  select least(v_sale.total,coalesce(sum(amount),0)) into v_verified
     from public.payments where sale_id=v_sale_id and status='verified';
   if v_balance + v_sale.total - v_verified > v_account.credit_limit then
     raise exception 'Credit limit exceeded. Available credit is %', greatest(0,v_account.credit_limit-v_balance-v_verified);
@@ -302,13 +304,18 @@ begin
     values(v_account.id,v_branch,v_sale_id,'sale_charge',v_sale.total,0,
       nullif(p_sale->>'due_date','')::date,v_sale.receipt_no,'Credit sale '||v_sale.receipt_no,v_me.id);
 
+  v_payment_remaining := v_sale.total;
   for v_payment in
-    select id,amount,reference from public.payments where sale_id=v_sale_id and status='verified'
+    select id,amount,reference from public.payments where sale_id=v_sale_id and status='verified' order by created_at,id
   loop
-    insert into public.customer_credit_ledger(account_id,branch_id,entry_type,debit,credit,payment_id,reference,description,actor_id)
-      values(v_account.id,v_branch,'payment',0,v_payment.amount,v_payment.id,v_payment.reference,
-        'Verified payment received for credit sale '||v_sale.receipt_no,v_me.id)
-      on conflict do nothing;
+    v_applied := least(v_payment_remaining,v_payment.amount);
+    if v_applied > 0 then
+      insert into public.customer_credit_ledger(account_id,branch_id,entry_type,debit,credit,payment_id,reference,description,actor_id)
+        values(v_account.id,v_branch,'payment',0,v_applied,v_payment.id,v_payment.reference,
+          'Verified payment received for credit sale '||v_sale.receipt_no,v_me.id)
+        on conflict do nothing;
+      v_payment_remaining := v_payment_remaining - v_applied;
+    end if;
   end loop;
 
   v_note := trim(regexp_replace(coalesce(v_sale.review_note,''),'Underpaid by [0-9]+([.][0-9]+)?[.][[:space:]]*','','g'));
@@ -329,6 +336,8 @@ declare
   v_account public.customer_credit_accounts;
   v_sale public.sales;
   v_actor uuid;
+  v_remaining numeric(12,2);
+  v_existing numeric(12,2);
 begin
   if new.status <> 'verified' or (tg_op='UPDATE' and old.status='verified') or new.sale_id is null then
     return new;
@@ -342,11 +351,22 @@ begin
     limit 1;
   if not found then return new; end if;
   v_actor := coalesce(new.verified_by,new.created_by,auth.uid());
-  insert into public.customer_credit_ledger(account_id,branch_id,entry_type,debit,credit,payment_id,reference,description,actor_id)
-    values(v_account.id,new.branch_id,'payment',0,new.amount,new.id,new.reference,
-      'Verified payment received for credit sale '||v_sale.receipt_no,v_actor)
-    on conflict do nothing;
-  update public.sales set amount_paid=(select coalesce(sum(p.amount),0) from public.payments p where p.sale_id=new.sale_id and p.status='verified')
+  select greatest(0,v_sale.total-coalesce(sum(l.credit),0)) into v_remaining
+    from public.customer_credit_ledger l
+    join public.payments p on p.id=l.payment_id
+    where p.sale_id=new.sale_id;
+  v_remaining := coalesce(v_remaining,v_sale.total);
+  select coalesce(sum(l.credit),0) into v_existing
+    from public.customer_credit_ledger l
+    join public.payments p on p.id=l.payment_id
+    where p.sale_id=new.sale_id;
+  if v_remaining > 0 then
+    insert into public.customer_credit_ledger(account_id,branch_id,entry_type,debit,credit,payment_id,reference,description,actor_id)
+      values(v_account.id,new.branch_id,'payment',0,least(v_remaining,new.amount),new.id,new.reference,
+        'Verified payment received for credit sale '||v_sale.receipt_no,v_actor)
+      on conflict do nothing;
+  end if;
+  update public.sales set amount_paid=least(v_sale.total,(select coalesce(sum(p.amount),0) from public.payments p where p.sale_id=new.sale_id and p.status='verified'))
     where id=new.sale_id;
   return new;
 end
@@ -578,15 +598,13 @@ begin
   if v_branch is null then raise exception 'A branch is required'; end if;
   if v_me.role<>'admin' and v_branch is distinct from v_me.branch_id then raise exception 'Wrong branch' using errcode='42501'; end if;
   return query
-  select count(distinct a.id),
-         count(distinct a.id) filter (where a.is_active),
-         coalesce(sum(distinct b.balance),0)::numeric(12,2),
-         (select count(distinct o.account_id) from public.customer_credit_overdue_sales o where o.branch_id=v_branch),
-         coalesce((select sum(r.amount) from public.customer_credit_repayments r where r.branch_id=v_branch and r.status='verified'),0)::numeric(12,2),
-         coalesce((select sum(l.debit) from public.customer_credit_ledger l where l.branch_id=v_branch and l.entry_type='sale_charge'),0)::numeric(12,2)
-  from public.customer_credit_accounts a
-  left join public.customer_credit_balances b on b.account_id=a.id
-  where a.branch_id=v_branch;
+  select
+    (select count(*) from public.customer_credit_accounts a where a.branch_id=v_branch),
+    (select count(*) from public.customer_credit_accounts a where a.branch_id=v_branch and a.is_active),
+    (select coalesce(sum(b.balance),0)::numeric(12,2) from public.customer_credit_balances b where b.branch_id=v_branch),
+    (select count(distinct o.account_id) from public.customer_credit_overdue_sales o where o.branch_id=v_branch),
+    (select coalesce(sum(r.amount),0)::numeric(12,2) from public.customer_credit_repayments r where r.branch_id=v_branch and r.status='verified'),
+    (select coalesce(sum(l.debit),0)::numeric(12,2) from public.customer_credit_ledger l join public.sales s on s.id=l.sale_id where l.branch_id=v_branch and l.entry_type='sale_charge' and s.status='completed');
 end
 $function$;
 
