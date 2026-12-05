@@ -37,14 +37,14 @@ const ALIASES: Record<ImportField,string[]> = {
   nafdac_number:['nafdac number','nafdac no','nafdac registration','registration number'],
   barcode:['barcode','bar code','ean','ean code','upc'],
   unit_type:['sales unit','sale unit','unit type','unit','packaging unit','selling unit','pack size'],
-  cost_price:['unit cost','cost price','cost','purchase price','buying price','unit purchase price'],
-  selling_price:['selling price','retail price','unit selling price','price','selling rate'],
+  cost_price:['unit cost','cost price','cost','purchase price','buying price','unit purchase price','ucp','unit cost price'],
+  selling_price:['selling price','retail price','unit selling price','price','selling rate','usp','unit selling price usp'],
   wholesale_price:['wholesale price','wholesale rate','trade price'],
   reorder_level:['reorder level','reorder quantity','minimum stock','min stock'],
   requires_prescription:['requires prescription','prescription required','prescription only','rx'],
   batch_number:['batch number','batch no','batch','lot number','lot no','lot'],
   expiry_date:['expiry date','expiry','exp date','expiration date','date of expiry'],
-  quantity:['quantity','qty','stock quantity','stock','closing stock','balance','available quantity'],
+  quantity:['quantity','qty','stock quantity','stock','closing stock','balance','available quantity','qty in units','quantity in units','qty units'],
   date_received:['date received','received date','date of receipt','received at','date stocked','stock received date'],
 };
 
@@ -84,6 +84,8 @@ export function emptyMapping(): ImportMapping {
 export function normaliseImportDate(value: unknown): string {
   const text = normaliseCell(value);
   if (!text) return '';
+  // The source export uses 0/1 as missing-date placeholders, not real dates.
+  if (/^(?:0|1)(?:\.0+)?$/.test(text)) return '';
   if (/^\d{5}(\.\d+)?$/.test(text)) {
     const excelDays = Number(text);
     if (excelDays >= 20000 && excelDays <= 100000) return new Date(Date.UTC(1899,11,30)+excelDays*86400000).toISOString().slice(0,10);
@@ -140,7 +142,11 @@ export function buildImportRows(
     for (const field of COLS) {
       const column = mapping[field];
       const raw = column == null ? '' : normaliseCell(source[column]);
-      data[field] = field === 'expiry_date' || field === 'date_received' ? normaliseImportDate(raw) : raw;
+      data[field] = field === 'expiry_date' || field === 'date_received'
+        ? normaliseImportDate(raw)
+        : ['cost_price','selling_price','wholesale_price','reorder_level','quantity'].includes(field)
+          ? raw.replace(/[₦,\s]/g, '')
+          : raw;
     }
     const usedColumns = new Set(Object.values(mapping).filter((column): column is number => column !== null));
     const sourceLabels = headerRow ? table[0] : source.map((_, column) => `Column ${column+1}`);
