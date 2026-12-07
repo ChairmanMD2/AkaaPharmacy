@@ -35,6 +35,7 @@ const NAV: NavDef[] = [
   { to: '/shifts', label: 'Cash-up', icon: Coins, feature: 'shifts' },
   { to: '/expenses', label: 'Expenses', icon: Wallet, feature: 'expenses' },
   { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports' },
+  { to: '/audit', label: 'Audit trail', icon: ClipboardList, feature: 'history' },
   { to: '/users', label: 'Users', icon: Users, feature: 'users' },
   { to: '/system', label: 'System', icon: ServerCog, feature: 'system' },
   { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings' },
