@@ -42,7 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data: permissionKeys, error: permissionError } = await supabase.rpc('my_staff_permissions');
       const nextProfile: Profile = {
         ...(data as Profile),
-        ...(permissionError ? {} : { permission_keys: Array.isArray(permissionKeys) ? permissionKeys : [], permissions_managed: true }),
+        ...(permissionError ? {} : { permission_keys: Array.isArray(permissionKeys) ? permissionKeys : [] }),
       };
       setCacheScope(nextProfile.id);
       setProfile(nextProfile);
