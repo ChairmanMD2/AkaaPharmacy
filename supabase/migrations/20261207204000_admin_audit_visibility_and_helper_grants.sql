@@ -1,7 +1,7 @@
 -- Narrow default audit visibility to administrators.
 -- An administrator may still grant the dedicated history duty to a named staff member.
 delete from public.staff_role_permissions
-where role='cashier'::public.app_role and permission_key='history';
+where role <> 'admin'::public.app_role and permission_key='history';
 
 -- These are internal authorization helpers called from SECURITY DEFINER RPCs.
 -- Do not expose the helpers themselves as direct PostgREST endpoints.
