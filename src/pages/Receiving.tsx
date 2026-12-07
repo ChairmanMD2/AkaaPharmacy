@@ -180,17 +180,21 @@ function History() {
   const queued = useLiveQuery(() => db.outbox.toArray().then((a) => a.filter((o) => o.type === 'receipt.create')), [], []);
 
   const hist = useAsync(async () => {
-    const columns = isAdmin
-      ? 'id,grn_no,branch_id,supplier_id,supplier_name,invoice_no,supply_date,received_date,note,total_cost,created_by,created_at,stock_receipt_items(id,quantity,unit_cost,line_total,batch_number,expiry_date,drugs(name))'
-      : 'id,grn_no,branch_id,supplier_id,supplier_name,invoice_no,supply_date,received_date,note,created_by,created_at,stock_receipt_items(id,quantity,batch_number,expiry_date,drugs(name))';
+    if (isAdmin) {
+      const { data, error } = await supabase.rpc('admin_stock_receipt_history', {
+        p_field: field, p_from: from || null, p_to: to || null,
+        p_supplier: supplierId || null, p_invoice: invoiceQ.trim() || null,
+      });
+      if (error) throw error;
+      return (data ?? []) as any[];
+    }
     let q = supabase.from('stock_receipts')
-      .select(columns)
+      .select('id,grn_no,branch_id,supplier_id,supplier_name,invoice_no,supply_date,received_date,note,created_by,created_at,stock_receipt_items(id,quantity,batch_number,expiry_date,drugs(name))')
       .gte(field, from).lte(field, to).order(field, { ascending: false }).order('created_at', { ascending: false }).limit(500);
     if (supplierId) q = q.eq('supplier_id', supplierId);
     if (invoiceQ.trim()) q = q.ilike('invoice_no', `%${invoiceQ.trim().replace(/[%_]/g, '')}%`);
     const { data, error } = await q;
     if (error) throw error;
-    if (isAdmin) return data as any[];
     return (data ?? []).map((r: any) => ({ ...r, stock_receipt_items: r.stock_receipt_items ?? [] }));
   }, [field, from, to, supplierId, invoiceQ, isAdmin], { cacheKey: `receiving.history.${field}.${from}.${to}.${supplierId}.${invoiceQ.trim()}.${isAdmin}` });
 
