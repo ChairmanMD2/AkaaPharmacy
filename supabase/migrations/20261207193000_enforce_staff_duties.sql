@@ -53,7 +53,7 @@ grant execute on function public.assert_stock_adjustment_permission(text) to aut
 
 -- Standard role defaults mirror the existing operational capabilities.
 insert into public.staff_role_permissions(role,permission_key) values
-('pharmacist','stock_movement_full'),
+('pharmacist','stock_movement_full'),\n('pharmacist','expired_remove'),\n('pharmacist','courier_app'),
 ('pharmacist','orders_review'),
 ('cashier','orders_review'),
 ('cashier','orders_create'),
