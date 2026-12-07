@@ -91,7 +91,8 @@ export default function Courier() {
         {jobs.loading && !jobs.data ? <Spinner /> : jobs.error ? <ErrorBox message={jobs.error} onRetry={jobs.reload} /> : (
           <>
             {!active.length && <Card><Empty title="No deliveries assigned" hint="New jobs appear here by themselves when the pharmacy assigns them to you." /></Card>}
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">\n            {active.map((j) => (
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {active.map((j) => (
               <Card key={j.id} className="flex h-full flex-col space-y-2 p-4">
                 <div className="flex items-start justify-between gap-2"><p className="text-lg font-semibold leading-tight">{j.recipient_name}</p><Badge tone={j.status === 'in_transit' ? 'info' : 'warn'}>{j.status.replace('_', ' ')}</Badge></div>
                 <p className="flex gap-2 text-sm"><MapPin size={16} className="mt-0.5 shrink-0 text-muted" />{j.address}{j.notes ? ` (${j.notes})` : ''}</p>
@@ -109,6 +110,7 @@ export default function Courier() {
                 </div>
               </Card>
             ))}
+            </div>
             {done.length > 0 && (
               <section className="pt-2">
                 <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted">Recent</h2>
