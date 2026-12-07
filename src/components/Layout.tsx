@@ -38,6 +38,7 @@ const NAV: NavDef[] = [
   { to: '/users', label: 'Users', icon: Users, feature: 'users' },
   { to: '/system', label: 'System', icon: ServerCog, feature: 'system' },
   { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings' },
+  { to: '/wholesale', label: 'Wholesale & master stock', icon: PackagePlus, feature: 'wholesale' },
 ];
 
 export function Logo({ size = 32 }: { size?: number }) {
@@ -176,7 +177,7 @@ export default function Layout() {
   const online = useOnline();
   const paused = usePaused();
 
-  const nav = NAV.filter((n) => can(profile?.role, n.feature));
+  const nav = NAV.filter((n) => can(profile?.role, n.feature, profile?.permission_keys));
   const title = nav.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)))?.label ?? 'AKAA PHARMACY';
 
   useEffect(() => { setOpen(false); document.title = `${title} · AKAA PHARMACY`; }, [loc.pathname, title]);
