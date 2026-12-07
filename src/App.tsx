@@ -31,7 +31,7 @@ const Audit = lazy(() => import('./pages/Audit'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
-  if (!can(profile?.role, feature, profile?.permission_keys)) return <Navigate to={isCourier(profile?.role) ? '/courier' : '/no-access'} replace />;
+  if (!can(profile?.role, feature, profile?.permission_keys)) return <Navigate to='/no-access' replace />;
   return children;
 }
 
