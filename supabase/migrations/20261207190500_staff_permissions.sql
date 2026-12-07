@@ -16,7 +16,6 @@ insert into public.staff_permission_catalog(permission_key,module,label,descript
 ('pos','Sales','Sell items and bill services','Create point-of-sale transactions',false,20),
 ('inventory','Inventory','View stock catalogue','See stock levels and batch information',false,30),
 ('inventory_write','Inventory','Add and edit product records','Maintain products, prices and product categories',true,40),
-('wholesale','Inventory','View wholesale and purchase cost','Administrator-only chain-wide wholesale and acquisition costs',true,50),
 ('receiving','Inventory','Receive supplier stock','Create goods received notes and add batches',true,60),
 ('stock_movement_basic','Inventory','Stock movement - summary','Record permitted stock movements with limited detail',true,70),
 ('stock_movement_full','Inventory','Stock movement - full detail','Record stock movements with complete item details',true,80),
