@@ -179,8 +179,8 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const verified = pays.filter((p) => p.status === 'verified').reduce((s, p) => s + Number(p.amount), 0);
   const job = (o.delivery_jobs ?? []).find((j: any) => ['assigned', 'picked_up', 'in_transit'].includes(j.status)) ?? (o.delivery_jobs ?? [])[0];
   const canVerifyPayments = can(profile?.role, 'verify_payment', profile?.permission_keys);
-  const canReviewRx = can(profile?.role, 'orders_review', profile?.permission_keys)
-    && (profile?.role === 'admin' || profile?.role === 'pharmacist');
+  const canHandleRx = can(profile?.role, 'orders_review', profile?.permission_keys);
+  const canReviewRx = canHandleRx && (profile?.role === 'admin' || profile?.role === 'pharmacist');
   const canFulfilOrders = can(profile?.role, 'orders', profile?.permission_keys);
   const canDispatch = can(profile?.role, 'deliveries', profile?.permission_keys);
   const canReturnStock = can(profile?.role, 'stock_movement_full', profile?.permission_keys);
@@ -234,7 +234,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
             <span>{PAY_LABEL[p.method as PayMethod]}{p.reference ? ` · ${p.reference}` : ''}{p.note ? <span className="block text-xs text-muted">{p.note}</span> : null}</span>
             <span className="flex items-center gap-2">
               <span className="tnum">{money(p.amount)}</span>
-              {p.status === 'pending_verification' && cashierish
+              {p.status === 'pending_verification' && canVerifyPayments
                 ? <><Button size="sm" variant="primary" onClick={() => act(() => rpc('verify_payment', { p_payment: p.id, p_accept: true }), 'Payment verified.')}>Verify</Button><Button size="sm" onClick={() => act(() => rpc('verify_payment', { p_payment: p.id, p_accept: false }), 'Payment rejected.')}>Reject</Button></>
                 : <Badge tone={p.status === 'verified' ? 'ok' : p.status === 'rejected' ? 'bad' : 'warn'}>{p.status === 'pending_verification' ? 'to verify' : p.status}</Badge>}
             </span>
@@ -245,7 +245,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       {o.requires_prescription && (
         <>
           <h3 className="mb-1 flex items-center justify-between text-sm font-semibold">Prescription
-            {['placed', 'payment_confirmed'].includes(o.status) && cashierish && <><Button size="sm" onClick={() => fileRef.current?.click()}><Upload size={14} />Attach</Button><input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></>}
+            {['placed', 'payment_confirmed'].includes(o.status) && canHandleRx && <><Button size="sm" onClick={() => fileRef.current?.click()}><Upload size={14} />Attach</Button><input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></>}
           </h3>
           <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
             {!o.prescriptions.length && <li className="px-3 py-2 text-sm text-warn">A prescription is required before the pharmacist can approve.</li>}
