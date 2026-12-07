@@ -48,6 +48,7 @@ const blankLine = (): Line => ({ key: uid(), drug: null, batch: '', expiry: '', 
 
 function NewReceipt({ onSaved }: { onSaved: () => void }) {
   const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
   const toast = useToast();
   const online = useOnline();
   const suppliers = useSuppliers();
@@ -103,7 +104,7 @@ function NewReceipt({ onSaved }: { onSaved: () => void }) {
     const receipt = {
       id: uid(), branch_id: profile!.branch_id!, supplier_id: match?.id ?? null, supplier_name: match?.name ?? supplierText.trim(),
       invoice_no: invoiceNo.trim() || null, supply_date: supplyDate, received_date: receivedDate, note: note.trim() || null,
-      items: used.map((l) => ({ drug_id: l.drug!.id, batch_number: l.batch.trim(), expiry_date: l.expiry, quantity: parseInt(l.qty, 10), unit_cost: l.cost === '' ? null : Number(l.cost) })),
+      items: used.map((l) => ({ drug_id: l.drug!.id, batch_number: l.batch.trim(), expiry_date: l.expiry, quantity: parseInt(l.qty, 10), ...(isAdmin ? { unit_cost: l.cost === '' ? null : Number(l.cost) } : {}) })),
     };
     setBusy(true);
     // the goods are on the shelf now: make them sellable at once, even offline
@@ -136,7 +137,7 @@ function NewReceipt({ onSaved }: { onSaved: () => void }) {
       </div>
       <div className="overflow-x-auto p-3">
         <table className="w-full min-w-[820px] text-sm">
-          <thead><tr className="text-left text-xs uppercase tracking-wide text-muted"><th className="w-[30%] px-2 py-1">Product</th><th className="px-2 py-1">Batch no.</th><th className="px-2 py-1">Expiry date</th><th className="w-24 px-2 py-1">Quantity</th><th className="w-28 px-2 py-1">Unit cost</th><th className="w-28 px-2 py-1 text-right">Line total</th><th className="w-8" /></tr></thead>
+          <thead><tr className="text-left text-xs uppercase tracking-wide text-muted"><th className="w-[30%] px-2 py-1">Product</th><th className="px-2 py-1">Batch no.</th><th className="px-2 py-1">Expiry date</th><th className="w-24 px-2 py-1">Quantity</th>{isAdmin && <><th className="w-28 px-2 py-1">Unit cost</th><th className="w-28 px-2 py-1 text-right">Line total</th></>}<th className="w-8" /></tr></thead>
           <tbody>
             {lines.map((l) => (
               <tr key={l.key} className="align-top">
@@ -144,8 +145,7 @@ function NewReceipt({ onSaved }: { onSaved: () => void }) {
                 <td className="px-2 py-1"><Input value={l.batch} onChange={(e) => setLine(l.key, { batch: e.target.value })} /></td>
                 <td className="px-2 py-1"><Input type="date" min={todayISO()} value={l.expiry} onChange={(e) => setLine(l.key, { expiry: e.target.value })} /></td>
                 <td className="px-2 py-1"><Input inputMode="numeric" value={l.qty} onChange={(e) => setLine(l.key, { qty: e.target.value.replace(/\D/g, '') })} /></td>
-                <td className="px-2 py-1"><Input inputMode="decimal" value={l.cost} onChange={(e) => setLine(l.key, { cost: e.target.value.replace(/[^\d.]/g, '') })} /></td>
-                <td className="px-2 py-2.5 text-right font-semibold tnum">{money((parseInt(l.qty, 10) || 0) * (Number(l.cost) || 0))}</td>
+                {isAdmin && <><td className="px-2 py-1"><Input inputMode="decimal" value={l.cost} onChange={(e) => setLine(l.key, { cost: e.target.value.replace(/[^\d.]/g, '') })} /></td><td className="px-2 py-2.5 text-right font-semibold tnum">{money((parseInt(l.qty, 10) || 0) * (Number(l.cost) || 0))}</td></>}
                 <td className="px-1 pt-2.5">{lines.length > 1 && <button aria-label="Remove line" className="text-muted hover:text-bad" onClick={() => setLines((a) => a.filter((x) => x.key !== l.key))}><Trash2 size={15} /></button>}</td>
               </tr>
             ))}
@@ -157,7 +157,7 @@ function NewReceipt({ onSaved }: { onSaved: () => void }) {
       <div className="flex flex-wrap items-end justify-between gap-3 border-t border-line px-4 py-3">
         <Field label="Note" className="min-w-60 flex-1"><Textarea className="min-h-12" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Optional (delivery person, condition of goods…)" /></Field>
         <div className="flex items-center gap-4">
-          <div className="text-right"><p className="text-xs text-muted">Invoice total</p><p className="text-lg font-semibold tnum">{money(total)}</p></div>
+          {isAdmin && <div className="text-right"><p className="text-xs text-muted">Purchase invoice total</p><p className="text-lg font-semibold tnum">{money(total)}</p></div>}
           <Button variant="primary" size="lg" loading={busy} onClick={save}>{online ? 'Receive stock' : 'Save (offline)'}</Button>
         </div>
       </div>
@@ -167,6 +167,8 @@ function NewReceipt({ onSaved }: { onSaved: () => void }) {
 
 // ───────────── history ─────────────
 function History() {
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
   const toast = useToast();
   const suppliers = useSuppliers();
   const [field, setField] = useState<'received_date' | 'supply_date'>('received_date');
@@ -178,28 +180,39 @@ function History() {
   const queued = useLiveQuery(() => db.outbox.toArray().then((a) => a.filter((o) => o.type === 'receipt.create')), [], []);
 
   const hist = useAsync(async () => {
+    const columns = isAdmin
+      ? 'id,grn_no,branch_id,supplier_id,supplier_name,invoice_no,supply_date,received_date,note,total_cost,created_by,created_at,stock_receipt_items(id,quantity,unit_cost,line_total,batch_number,expiry_date,drugs(name))'
+      : 'id,grn_no,branch_id,supplier_id,supplier_name,invoice_no,supply_date,received_date,note,created_by,created_at,stock_receipt_items(id,quantity,batch_number,expiry_date,drugs(name))';
     let q = supabase.from('stock_receipts')
-      .select('*, stock_receipt_items(id,quantity,unit_cost,line_total,batch_number,expiry_date,drugs(name))')
+      .select(columns)
       .gte(field, from).lte(field, to).order(field, { ascending: false }).order('created_at', { ascending: false }).limit(500);
     if (supplierId) q = q.eq('supplier_id', supplierId);
     if (invoiceQ.trim()) q = q.ilike('invoice_no', `%${invoiceQ.trim().replace(/[%_]/g, '')}%`);
     const { data, error } = await q;
     if (error) throw error;
-    return data as any[];
-  }, [field, from, to, supplierId, invoiceQ], { cacheKey: `receiving.history.${field}.${from}.${to}.${supplierId}.${invoiceQ.trim()}` });
+    if (isAdmin) return data as any[];
+    return (data ?? []).map((r: any) => ({ ...r, stock_receipt_items: r.stock_receipt_items ?? [] }));
+  }, [field, from, to, supplierId, invoiceQ, isAdmin], { cacheKey: `receiving.history.${field}.${from}.${to}.${supplierId}.${invoiceQ.trim()}.${isAdmin}` });
 
   const rows = hist.data ?? [];
-  const totalValue = rows.reduce((s, r) => s + Number(r.total_cost), 0);
   const bySupplier = useMemo(() => {
-    const m = new Map<string, { name: string; n: number; total: number }>();
-    rows.forEach((r) => { const x = m.get(r.supplier_name) ?? { name: r.supplier_name, n: 0, total: 0 }; x.n++; x.total += Number(r.total_cost); m.set(r.supplier_name, x); });
-    return [...m.values()].sort((a, b) => b.total - a.total);
+    const m = new Map<string, { name: string; n: number }>();
+    rows.forEach((r) => {
+      const x = m.get(r.supplier_name) ?? { name: r.supplier_name, n: 0 };
+      x.n++;
+      m.set(r.supplier_name, x);
+    });
+    return [...m.values()].sort((a, b) => b.n - a.n);
   }, [rows]);
 
   const exportCSV = () => {
     if (!rows.length) return toast('Nothing to export for this selection.', 'error');
-    const head = ['GRN', 'Date received', 'Date of supply', 'Supplier', 'Invoice no.', 'Product', 'Batch', 'Expiry', 'Quantity', 'Unit cost', 'Line total', 'Invoice total', 'Note'];
-    const body = rows.flatMap((r) => (r.stock_receipt_items as any[]).map((i) => [r.grn_no, r.received_date, r.supply_date, r.supplier_name, r.invoice_no ?? '', i.drugs?.name ?? '', i.batch_number, i.expiry_date, i.quantity, i.unit_cost ?? '', i.line_total, r.total_cost, r.note ?? '']));
+    const head = ['GRN', 'Date received', 'Date of supply', 'Supplier', 'Invoice no.', 'Product', 'Batch', 'Expiry', 'Quantity', ...(isAdmin ? ['Unit cost', 'Line total', 'Invoice total'] : []), 'Note'];
+    const body = rows.flatMap((r) => (r.stock_receipt_items as any[]).map((i) => [
+      r.grn_no, r.received_date, r.supply_date, r.supplier_name, r.invoice_no ?? '',
+      i.drugs?.name ?? '', i.batch_number, i.expiry_date, i.quantity,
+      ...(isAdmin ? [i.unit_cost ?? '', i.line_total, r.total_cost] : []), r.note ?? '',
+    ]));
     downloadCSV(`stock-receipts-${from}-to-${to}.csv`, [head, ...body]);
   };
 
@@ -217,19 +230,19 @@ function History() {
         <Card className="mb-4"><div className="border-b border-line px-4 py-2.5 text-sm font-semibold">Waiting to upload ({queued.length})</div>
           <ul className="divide-y divide-line text-sm">{queued.map((o) => <li key={o.id} className="flex justify-between px-4 py-2"><span>{o.label}</span><Badge tone={o.status === 'error' ? 'bad' : 'warn'}>{o.status === 'error' ? 'needs attention' : 'waiting'}</Badge></li>)}</ul></Card>
       )}
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="mb-4 grid grid-cols-2 gap-3">
         <Stat label="Receipts" value={num(rows.length)} hint={rows.length >= 500 ? 'showing the latest 500' : undefined} />
-        <Stat label="Total value received" value={money(totalValue)} />
         <Stat label="Suppliers" value={num(bySupplier.length)} />
       </div>
       <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
         <Card>
           {hist.loading && !hist.data ? <Spinner /> : hist.error ? <ErrorBox message={hist.error} onRetry={hist.reload} /> : !rows.length ? <Empty title="No receipts for this selection" hint="Change the dates, supplier or invoice number." /> : (
-            <Table head={['GRN', 'Received', 'Supplied', 'Supplier', 'Invoice no.', 'Items', 'Total']}>
+            <Table head={['GRN', 'Received', 'Supplied', 'Supplier', 'Invoice no.', 'Items', ...(isAdmin ? ['Purchase total'] : [])]}>
               {rows.map((r) => (
                 <tr key={r.id} className="cursor-pointer hover:bg-surface2" onClick={() => setOpen(r)}>
                   <Td className="font-medium tnum">{r.grn_no}</Td><Td className="text-muted">{fmtDate(r.received_date)}</Td><Td className="text-muted">{fmtDate(r.supply_date)}</Td>
-                  <Td>{r.supplier_name}</Td><Td className="tnum">{r.invoice_no ?? '—'}</Td><Td className="tnum">{r.stock_receipt_items.length}</Td><Td className="tnum font-medium">{money(r.total_cost)}</Td>
+                  <Td>{r.supplier_name}</Td><Td className="tnum">{r.invoice_no ?? '—'}</Td><Td className="tnum">{r.stock_receipt_items.length}</Td>
+                  {isAdmin && <Td className="tnum font-medium">{money(r.total_cost)}</Td>}
                 </tr>
               ))}
             </Table>
@@ -237,7 +250,7 @@ function History() {
         </Card>
         <Card>
           <div className="border-b border-line px-4 py-3"><h2 className="font-semibold">By supplier</h2></div>
-          {!bySupplier.length ? <Empty title="No data" /> : <Table head={['Supplier', 'Receipts', 'Value']}>{bySupplier.map((s) => <tr key={s.name}><Td className="font-medium">{s.name}</Td><Td className="tnum">{s.n}</Td><Td className="tnum">{money(s.total)}</Td></tr>)}</Table>}
+          {!bySupplier.length ? <Empty title="No data" /> : <Table head={['Supplier', 'Receipts']}>{bySupplier.map((s) => <tr key={s.name}><Td className="font-medium">{s.name}</Td><Td className="tnum">{s.n}</Td></tr>)}</Table>}
         </Card>
       </div>
       {open && (
@@ -248,11 +261,13 @@ function History() {
             <div><dt className="text-xs text-muted">Date of supply</dt><dd>{fmtDate(open.supply_date)}</dd></div>
             <div><dt className="text-xs text-muted">Date received</dt><dd>{fmtDate(open.received_date)}</dd></div>
             <div><dt className="text-xs text-muted">Recorded</dt><dd>{fmtDateTime(open.created_at)}</dd></div>
-            <div><dt className="text-xs text-muted">Invoice total</dt><dd className="font-semibold tnum">{money(open.total_cost)}</dd></div>
+            {isAdmin && <div><dt className="text-xs text-muted">Invoice total</dt><dd className="font-semibold tnum">{money(open.total_cost)}</dd></div>}
           </dl>
           {open.note && <p className="mb-3 rounded-lg bg-surface2 p-3 text-sm">{open.note}</p>}
-          <Table head={['Product', 'Batch', 'Expiry', 'Qty', 'Unit cost', 'Total']}>
-            {open.stock_receipt_items.map((i: any) => <tr key={i.id}><Td className="font-medium">{i.drugs?.name}</Td><Td>{i.batch_number}</Td><Td className="text-muted">{fmtDate(i.expiry_date)}</Td><Td className="tnum">{i.quantity}</Td><Td className="tnum">{i.unit_cost != null ? money(i.unit_cost) : '—'}</Td><Td className="tnum">{money(i.line_total)}</Td></tr>)}
+          <Table head={['Product', 'Batch', 'Expiry', 'Qty', ...(isAdmin ? ['Unit cost', 'Total'] : [])]}>
+            {open.stock_receipt_items.map((i: any) => <tr key={i.id}><Td className="font-medium">{i.drugs?.name}</Td><Td>{i.batch_number}</Td><Td className="text-muted">{fmtDate(i.expiry_date)}</Td><Td className="tnum">{i.quantity}</Td>
+              {isAdmin && <><Td className="tnum">{i.unit_cost != null ? money(i.unit_cost) : '—'}</Td><Td className="tnum">{money(i.line_total)}</Td></>}
+            </tr>)}
           </Table>
         </Drawer>
       )}
