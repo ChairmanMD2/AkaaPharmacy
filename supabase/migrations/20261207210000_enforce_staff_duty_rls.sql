@@ -634,6 +634,43 @@ insert into public.staff_role_permissions(role,permission_key)
 values ('pharmacist','shifts_manage')
 on conflict do nothing;
 
+-- POS price overrides and service maintenance are explicit duties.
+insert into public.staff_permission_catalog(
+  permission_key,module,label,description,sensitive,sort_order
+) values
+('pos_price_override','Sales','Override listed selling prices','Change a medicine unit price in the POS; every below-list price remains reviewable',true,25),
+('services_manage','Settings','Manage service charges','Create, edit and remove service charge definitions',true,380)
+on conflict(permission_key) do update set
+  module=excluded.module,label=excluded.label,description=excluded.description,
+  sensitive=excluded.sensitive,sort_order=excluded.sort_order;
+
+insert into public.staff_role_permissions(role,permission_key) values
+('pharmacist','pos_price_override'),
+('pharmacist','services_manage')
+on conflict do nothing;
+
+-- The database enforces medicine price override permission even if a caller
+-- bypasses the POS input controls and invokes process_offline_sale directly.
+do $function$
+declare def text; rewritten text;
+begin
+  select pg_get_functiondef(p.oid) into def
+  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='public' and p.proname='process_offline_sale'
+  order by p.oid limit 1;
+  if def is null then raise exception 'Expected RPC public.process_offline_sale was not found'; end if;
+  rewritten := replace(
+    def,
+    'if v_price < 0 then raise exception ''Invalid price for %'', v_drug.name; end if;',
+    'if v_price < 0 then raise exception ''Invalid price for %'', v_drug.name; end if; ' ||
+    'if v_price <> v_drug.selling_price and not (''pos_price_override'' = any(public.my_staff_permissions())) then ' ||
+    'raise exception ''You are not authorised to override the listed price for %'', v_drug.name using errcode=''42501''; end if;'
+  );
+  if rewritten=def then raise exception 'Could not add the POS price override check'; end if;
+  execute rewritten;
+end
+$function$;
+
 -- Profit includes hidden purchase costs and is deliberately administrator-only.
 delete from public.staff_role_permissions
 where role='pharmacist'::public.app_role and permission_key='profit_report';
