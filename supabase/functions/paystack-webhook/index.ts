@@ -5,7 +5,16 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+
 type Settle = { status: 'success' | 'pending' | 'failed'; message?: string };
+
+async function finalizeCustomerOrder(admin: any, row: any, reference: string): Promise<boolean> {
+  if (row.purpose !== 'order' || !row.order_id || !row.initiated_by) return true;
+  const { data: owner } = await admin.from('profiles').select('role').eq('id', row.initiated_by).maybeSingle();
+  if (owner?.role !== 'customer') return true;
+  const { data, error } = await admin.rpc('finalize_customer_paystack_order', { p_reference: reference });
+  return !error && data?.ok === true;
+}
 
 async function hmacHex(secret: string, text: string): Promise<string> {
   const key = await crypto.subtle.importKey(
@@ -73,7 +82,9 @@ async function verifyWebhook(req: Request, raw: string, apiSecret: string): Prom
 async function settle(admin: any, ref: string, secret: string): Promise<Settle> {
   const { data: row } = await admin.from('paystack_transactions').select('*').eq('reference', ref).maybeSingle();
   if (!row) return { status: 'failed', message: 'Unknown payment reference.' };
-  if (row.status === 'success') return { status: 'success' };
+  if (row.status === 'success') return await finalizeCustomerOrder(admin, row, ref)
+    ? { status: 'success' }
+    : { status: 'pending', message: 'Paystack is confirmed; the pharmacy order is still being finalized.' };
   if (row.status === 'failed') return { status: 'failed', message: row.gateway_response ?? 'The payment failed.' };
 
   let response: Response;
@@ -102,13 +113,18 @@ async function settle(admin: any, ref: string, secret: string): Promise<Settle> 
       }).eq('reference', ref).eq('status', 'initiated');
       return { status: 'failed', message: 'The amount Paystack received does not match the payment record.' };
     }
-    await admin.from('paystack_transactions').update({
+    const { error: updateError } = await admin.from('paystack_transactions').update({
       status: 'success',
       channel: data.channel ?? null,
       gateway_response: data.gateway_response ?? null,
       paid_at: data.paid_at ?? now,
       verified_at: now,
     }).eq('reference', ref).eq('status', 'initiated');
+    if (updateError) return { status: 'pending', message: 'Payment verified, but the payment record could not be updated.' };
+    const { data: updatedRow } = await admin.from('paystack_transactions').select('*').eq('reference', ref).maybeSingle();
+    if (updatedRow && !(await finalizeCustomerOrder(admin, updatedRow, ref))) {
+      return { status: 'pending', message: 'Paystack is confirmed; the pharmacy order is still being finalized.' };
+    }
     return { status: 'success' };
   }
   if (data.status === 'failed' || data.status === 'reversed') {
