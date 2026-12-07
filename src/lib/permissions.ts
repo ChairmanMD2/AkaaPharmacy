@@ -1,7 +1,7 @@
 import type { Role } from './types';
 
 export type Feature =
-  | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders'
+  | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders' | 'history'
   | 'credit_accounts' | 'deliveries' | 'tracking' | 'wishlist' | 'shifts' | 'expenses' | 'expenses_review'
   | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system';
 
@@ -28,6 +28,7 @@ const MAP: Record<Feature, Role[]> = {
   verify_payment: ['admin', 'pharmacist', 'cashier'],
   courier_app: ['rider', 'courier', 'admin', 'pharmacist'],
   system: ['admin'],
+  history: ['admin', 'cashier'],
 };
 
 /**
