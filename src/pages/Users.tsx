@@ -100,7 +100,7 @@ export default function Users() {
     });
     setDutyBusy(false);
     if (error) return toast(errMsg(error), 'error');
-    toast(managed ? 'Staff duties saved and added to the audit trail.' : 'The staff account now uses its role defaults.');
+    toast(managed ? 'Staff duties saved and added to the audit trail. They take effect when the staff member reloads or signs in again.' : 'The staff account now uses its role defaults. The change takes effect when they reload or sign in again.');
     setDutyFor(null);
     users.reload();
   };
