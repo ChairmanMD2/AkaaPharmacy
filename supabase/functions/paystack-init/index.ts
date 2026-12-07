@@ -79,7 +79,16 @@ async function reconcileCustomerOrderAttempt(admin: any, orderId: string, secret
     return 'pending';
   }
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload?.status) return 'pending';
+  if (!response.ok || !payload?.status) {
+    const message = String(payload?.message ?? 'Paystack could not find the previous reference.');
+    if (response.status === 404 && /not found|does not exist/i.test(message)) {
+      const { error } = await admin.from('paystack_transactions').update({
+        status: 'failed', gateway_response: message, verified_at: new Date().toISOString(),
+      }).eq('reference', prior.reference).eq('status', 'initiated');
+      return error ? 'error' : 'none';
+    }
+    return 'pending';
+  }
 
   const payment = payload.data ?? {};
   const now = new Date().toISOString();
