@@ -6,6 +6,7 @@ import { useOnline } from '../lib/hooks';
 import { runOrQueue, pushOutbox } from '../lib/outbox';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useAuth } from '../lib/auth';
+import { can } from '../lib/permissions';
 import { useToast } from '../components/toast';
 import { fmtDateTime, money } from '../lib/format';
 
@@ -68,7 +69,7 @@ export default function CreditAccounts(){
   const [adjustReason,setAdjustReason]=useState('');
   const [dueDate,setDueDate]=useState(dateInput());
   const isAdmin=profile?.role==='admin';
-  const canManage=profile?.role==='admin'||profile?.role==='pharmacist';
+  const canManage=can(profile?.role,'credit_accounts',profile?.permission_keys);
 
   useEffect(()=>{
     if(!isAdmin)return;
