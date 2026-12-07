@@ -27,6 +27,7 @@ const Tracking = lazy(() => import('./pages/Tracking'));
 const Courier = lazy(() => import('./pages/Courier'));
 const System = lazy(() => import('./pages/System'));
 const Wholesale = lazy(() => import('./pages/Wholesale'));
+const Audit = lazy(() => import('./pages/Audit'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
@@ -72,6 +73,7 @@ function Gate() {
           <Route path="shifts" element={<Guard feature="shifts"><Shifts /></Guard>} />
           <Route path="expenses" element={<Guard feature="expenses"><Expenses /></Guard>} />
           <Route path="reports" element={<Guard feature="reports"><Reports /></Guard>} />
+          <Route path="audit" element={<Guard feature="history"><Audit /></Guard>} />
           <Route path="users" element={<Guard feature="users"><Users /></Guard>} />
           <Route path="system" element={<Guard feature="system"><System /></Guard>} />
           <Route path="settings" element={<Guard feature="settings"><Settings /></Guard>} />
