@@ -513,7 +513,9 @@ begin
       ('get_delivery_code','deliveries'),
       ('open_shift','shifts'),
       ('close_shift','shifts'),
-      ('shift_summary','shifts')
+      ('shift_summary','shifts'),
+      ('credit_account_report','credit_accounts'),
+      ('report_scope','reports')
     ) as x(function_name,permission_key)
   loop
     select pg_get_functiondef(p.oid) into def
@@ -631,4 +633,8 @@ $function$;
 insert into public.staff_role_permissions(role,permission_key)
 values ('pharmacist','shifts_manage')
 on conflict do nothing;
+
+-- Profit includes hidden purchase costs and is deliberately administrator-only.
+delete from public.staff_role_permissions
+where role='pharmacist'::public.app_role and permission_key='profit_report';
 
