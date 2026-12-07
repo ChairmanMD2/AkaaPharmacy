@@ -208,9 +208,10 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   if (((o.status === 'payment_confirmed' && !o.requires_prescription) || o.status === 'pharmacist_approved') && canFulfilOrders)
     actions.push(<Button key="alloc" variant="primary" onClick={() => act(() => rpc('order_allocate', { p_order: o.id }), 'Stock reserved.')}>Reserve stock</Button>);
   if (o.status === 'allocated' && canFulfilOrders) actions.push(<Button key="pack" variant="primary" onClick={() => act(() => rpc('order_pack', { p_order: o.id }), 'Marked as packed.')}>Mark packed</Button>);
-  if (o.status === 'packed' && (canFulfilOrders || canDispatch)) actions.push(o.fulfilment === 'delivery'
-    ? (canDispatch ? <Button key="disp" variant="primary" onClick={() => setModal('dispatch')}>Dispatch…</Button> : null)
-    : <Button key="pick" variant="primary" onClick={() => setModal('pickup')}>Customer collected…</Button>);
+  if (o.status === 'packed' && o.fulfilment === 'delivery' && canDispatch)
+    actions.push(<Button key="disp" variant="primary" onClick={() => setModal('dispatch')}>Dispatch…</Button>);
+  if (o.status === 'packed' && o.fulfilment === 'pickup' && canFulfilOrders)
+    actions.push(<Button key="pick" variant="primary" onClick={() => setModal('pickup')}>Customer collected…</Button>);
   if (o.status === 'failed_delivery' && canReturnStock) actions.push(<Button key="ret" variant="primary" onClick={() => setModal('return')}>Return stock to shelf</Button>);
   if (['placed', 'payment_confirmed', 'pharmacist_approved', 'allocated', 'packed'].includes(o.status) && canFulfilOrders) actions.push(<Button key="can" variant="danger" onClick={() => setModal('cancel')}>Cancel order</Button>);
 
