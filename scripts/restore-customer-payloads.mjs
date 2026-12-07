@@ -77,6 +77,22 @@ async function restore(directory) {
 await restore(payloadRoot);
 await import('../src/pages/finish-customer-shop.mjs');
 await import('./patch-customer-order-ux.mjs');
+
+// Keep customer Paystack initialization aligned with the server-side contract:
+// the trusted endpoint requires the exact approved order total and uses the
+// authenticated email for the gateway receipt. The API secret stays server-only.
+const shopSourcePath = path.join(root, 'src/pages/CustomerShop.tsx');
+let shopSource = await readFile(shopSourcePath, 'utf8');
+const paystackInitFrom = "supabase.functions.invoke('paystack-init',{body:{action:'init',purpose:'order',order_id:o.id,callback_url:window.location.origin+'/shop/payment-return'}})";
+const paystackInitTo = "supabase.functions.invoke('paystack-init',{body:{action:'init',purpose:'order',order_id:o.id,amount:Number(o.total),email:profile.email||undefined,callback_url:window.location.origin+'/shop/payment-return'}})";
+const paystackInitMatches = shopSource.split(paystackInitFrom).length - 1;
+if (paystackInitMatches === 1) {
+  shopSource = shopSource.replace(paystackInitFrom, paystackInitTo);
+} else if (!shopSource.includes(paystackInitTo)) {
+  throw new Error('Customer Paystack checkout patch: expected exactly one initialization call, found ' + paystackInitMatches);
+}
+await writeFile(shopSourcePath, shopSource);
+console.log('Customer Paystack checkout now sends the approved order total and signed-in customer email.');
 const shopManifestPath = path.join(root, 'public/shop.webmanifest');
 try {
   const shopManifest = JSON.parse(await readFile(shopManifestPath, 'utf8'));
