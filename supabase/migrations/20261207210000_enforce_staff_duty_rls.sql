@@ -532,6 +532,39 @@ begin
 end
 $function$;
 
+-- Staff-created orders and staff storefront test orders require the explicit
+-- orders_create duty. Customer self-service ordering remains unchanged.
+do $function$
+declare def text; rewritten text;
+begin
+  select pg_get_functiondef(p.oid) into def
+  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='public' and p.proname='create_order'
+  order by p.oid limit 1;
+  if def is null then raise exception 'Expected RPC public.create_order was not found'; end if;
+  rewritten := replace(
+    def,
+    'me:=public.assert_role(''admin'',''pharmacist'',''cashier'',''customer'');',
+    'me:=public.assert_role(''admin'',''pharmacist'',''cashier'',''customer''); if me.role <> ''customer'' then perform public.assert_staff_permission(''orders_create''); end if;'
+  );
+  if rewritten=def then raise exception 'Could not add staff order creation duty'; end if;
+  execute rewritten;
+
+  select pg_get_functiondef(p.oid) into def
+  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+  where n.nspname='public' and p.proname='create_customer_test_order'
+  order by p.oid limit 1;
+  if def is null then raise exception 'Expected RPC public.create_customer_test_order was not found'; end if;
+  rewritten := replace(
+    def,
+    'me := public.assert_role(''admin'',''pharmacist'',''cashier'',''inventory_officer'',''courier'',''rider'');',
+    'me := public.assert_role(''admin'',''pharmacist'',''cashier'',''inventory_officer'',''courier'',''rider''); perform public.assert_staff_permission(''orders_create'');'
+  );
+  if rewritten=def then raise exception 'Could not add staff test order creation duty'; end if;
+  execute rewritten;
+end
+$function$;
+
 -- Manager-level shift actions require the separately assignable shifts_manage duty.
 create or replace function public.close_shift(p_shift uuid, p_counted numeric,
   p_note text default null, p_closed_at timestamptz default null)
