@@ -1,4 +1,4 @@
-// Asks Paystack whether a payment succeeded. Staff only.
+// Asks Paystack whether a staff or customer payment succeeded; customers may verify only their own online order.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const cors = {
@@ -57,17 +57,34 @@ Deno.serve(async (req) => {
     const { data: who } = await caller.auth.getUser();
     if (!who?.user) return json(401, { error: 'Please sign in again.' });
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data: me } = await admin.from('profiles').select('role,is_active,branch_id').eq('id', who.user.id).maybeSingle();
-    if (!me?.is_active || !['admin', 'pharmacist', 'cashier'].includes(me.role)) return json(403, { error: 'Not allowed.' });
+    const { data: me } = await admin.from('profiles').select('id,role,is_active,branch_id').eq('id', who.user.id).maybeSingle();
+    if (!me?.is_active || !['admin', 'pharmacist', 'cashier', 'customer'].includes(me.role)) return json(403, { error: 'Not allowed.' });
     const secret = Deno.env.get('PAYSTACK_SECRET_KEY');
     if (!secret) return json(503, { error: 'Paystack is not set up yet.' });
 
     const body = await req.json().catch(() => ({}));
     const reference = String(body.reference ?? '');
-    const { data: row } = await admin.from('paystack_transactions').select('branch_id').eq('reference', reference).maybeSingle();
+    const { data: row } = await admin.from('paystack_transactions')
+      .select('branch_id,purpose,initiated_by,order_id')
+      .eq('reference', reference).maybeSingle();
     if (!row) return json(404, { error: 'Unknown payment reference.' });
-    if (me.role !== 'admin' && row.branch_id !== me.branch_id) return json(403, { error: 'Not allowed.' });
-    return json(200, await settle(admin, reference, secret));
+
+    if (me.role === 'customer') {
+      if (row.purpose !== 'order' || row.initiated_by !== me.id || !row.order_id) {
+        return json(403, { error: 'You can only verify a payment you started for your own online order.' });
+      }
+    } else if (me.role !== 'admin' && row.branch_id !== me.branch_id) {
+      return json(403, { error: 'Not allowed.' });
+    }
+
+    const result = await settle(admin, reference, secret);
+    if (me.role === 'customer' && result.status === 'success') {
+      const { data: finalized, error: finalizeError } = await admin.rpc('finalize_customer_paystack_order', { p_reference: reference });
+      if (finalizeError || finalized?.ok !== true) {
+        return json(500, { error: 'Paystack confirmed the payment, but the order could not be finalized. Please refresh your order or contact the pharmacy.' });
+      }
+    }
+    return json(200, result);
   } catch (e) {
     return json(500, { error: 'Unexpected error: ' + (e instanceof Error ? e.message : String(e)) });
   }

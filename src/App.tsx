@@ -26,10 +26,12 @@ const Settings = lazy(() => import('./pages/Settings'));
 const Tracking = lazy(() => import('./pages/Tracking'));
 const Courier = lazy(() => import('./pages/Courier'));
 const System = lazy(() => import('./pages/System'));
+const Wholesale = lazy(() => import('./pages/Wholesale'));
+const Audit = lazy(() => import('./pages/Audit'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
-  if (!can(profile?.role, feature)) return <Navigate to={isCourier(profile?.role) ? '/courier' : '/'} replace />;
+  if (!can(profile?.role, feature, profile?.permission_keys)) return <Navigate to='/no-access' replace />;
   return children;
 }
 
@@ -71,9 +73,12 @@ function Gate() {
           <Route path="shifts" element={<Guard feature="shifts"><Shifts /></Guard>} />
           <Route path="expenses" element={<Guard feature="expenses"><Expenses /></Guard>} />
           <Route path="reports" element={<Guard feature="reports"><Reports /></Guard>} />
+          <Route path="audit" element={<Guard feature="history"><Audit /></Guard>} />
           <Route path="users" element={<Guard feature="users"><Users /></Guard>} />
           <Route path="system" element={<Guard feature="system"><System /></Guard>} />
           <Route path="settings" element={<Guard feature="settings"><Settings /></Guard>} />
+          <Route path="wholesale" element={<Guard feature="wholesale"><Wholesale /></Guard>} />
+          <Route path="no-access" element={<Card className="mx-auto mt-12 max-w-lg p-6 text-center"><h1 className="text-lg font-semibold">No duties assigned</h1><p className="mt-2 text-sm text-muted">Your account does not currently have permission to open this screen. Contact the administrator to assign the duties you need.</p></Card>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

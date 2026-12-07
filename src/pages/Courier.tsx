@@ -65,8 +65,8 @@ export default function Courier() {
   const mapsUrl = (a: string) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(a)}&travelmode=driving`;
 
   return (
-    <div className="mx-auto flex min-h-full max-w-xl flex-col bg-bg">
-      <header className="sticky top-0 z-20 flex items-center justify-between gap-2 bg-brand px-4 py-3 text-white shadow">
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col bg-bg">
+      <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-brand px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-white shadow">
         <div><p className="text-base font-semibold leading-tight">Akaa Courier</p><p className="text-xs text-white/80">{profile?.full_name}</p></div>
         <div className="flex items-center gap-2">
           {!online && <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-1 text-xs"><WifiOff size={12} />Offline</span>}
@@ -75,7 +75,7 @@ export default function Courier() {
         </div>
       </header>
 
-      <main className="flex-1 space-y-3 p-3">
+      <main className="flex-1 space-y-3 p-3 sm:p-4">
         {onRoad.length > 0 && (
           <Card className="flex items-center justify-between gap-3 p-3 text-sm">
             <span className="flex items-center gap-2"><Radio size={16} className={tracking.state === 'tracking' ? 'text-ok' : 'text-warn'} />
@@ -83,11 +83,17 @@ export default function Courier() {
             <label className="flex shrink-0 items-center gap-1.5 text-xs"><input type="checkbox" checked={share} onChange={(e) => setShare(e.target.checked)} />Share</label>
           </Card>
         )}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Card className="p-3"><p className="text-xs text-muted">Active jobs</p><p className="text-2xl font-semibold tnum">{active.length}</p></Card>
+          <Card className="p-3"><p className="text-xs text-muted">On the road</p><p className="text-2xl font-semibold tnum">{onRoad.length}</p></Card>
+          <Card className="p-3"><p className="text-xs text-muted">Connection</p><p className="text-sm font-semibold">{online ? 'Online' : 'Offline'}</p></Card>
+        </div>
         {jobs.loading && !jobs.data ? <Spinner /> : jobs.error ? <ErrorBox message={jobs.error} onRetry={jobs.reload} /> : (
           <>
             {!active.length && <Card><Empty title="No deliveries assigned" hint="New jobs appear here by themselves when the pharmacy assigns them to you." /></Card>}
+            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {active.map((j) => (
-              <Card key={j.id} className="space-y-2 p-4">
+              <Card key={j.id} className="flex h-full flex-col space-y-2 p-4">
                 <div className="flex items-start justify-between gap-2"><p className="text-lg font-semibold leading-tight">{j.recipient_name}</p><Badge tone={j.status === 'in_transit' ? 'info' : 'warn'}>{j.status.replace('_', ' ')}</Badge></div>
                 <p className="flex gap-2 text-sm"><MapPin size={16} className="mt-0.5 shrink-0 text-muted" />{j.address}{j.notes ? ` (${j.notes})` : ''}</p>
                 <p className="text-sm text-muted">{j.items_summary}</p>
@@ -99,11 +105,12 @@ export default function Courier() {
                 <div className="grid grid-cols-2 gap-2">
                   {j.status === 'assigned' && <Button size="lg" onClick={() => step(j, 'picked_up')}>Picked up</Button>}
                   {j.status !== 'in_transit' && <Button size="lg" onClick={() => step(j, 'in_transit')}>On the way</Button>}
-                  <Button size="lg" variant="primary" className="col-span-2" onClick={() => setDeliver(j)}><Check size={18} />Delivered · customer sign-off</Button>
+                  <Button size="lg" variant="primary" className="col-span-2 min-h-12" onClick={() => setDeliver(j)}><Check size={18} />Delivered · customer sign-off</Button>
                   <Button className="col-span-2" onClick={() => setFail(j)}>Could not deliver</Button>
                 </div>
               </Card>
             ))}
+            </div>
             {done.length > 0 && (
               <section className="pt-2">
                 <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted">Recent</h2>

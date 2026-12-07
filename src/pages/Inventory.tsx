@@ -25,7 +25,7 @@ export default function Inventory() {
   const { profile } = useAuth();
   const toast = useToast();
   const online = useOnline();
-  const write = can(profile?.role, 'inventory_write');
+  const write = can(profile?.role, 'inventory_write', profile?.permission_keys);
   const drugs = useLiveQuery(() => db.drugs.toArray(), []);
   const batches = useLiveQuery(() => db.batches.toArray(), []);
   const [q, setQ] = useState('');
@@ -126,20 +126,12 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
   const toast = useToast();
   const [f, setF] = useState({
     name: drug.name ?? '', generic_name: drug.generic_name ?? '', category: drug.category ?? '', nafdac_number: drug.nafdac_number ?? '',
-    barcode: drug.barcode ?? '', unit_type: drug.unit_type ?? 'Pack', selling_price: String(drug.selling_price ?? ''), wholesale_price: drug.wholesale_price != null ? String(drug.wholesale_price) : '',
-    cost_price: '', reorder_level: String(drug.reorder_level ?? 10), requires_prescription: !!drug.requires_prescription, is_active: drug.is_active ?? true,
+    barcode: drug.barcode ?? '', unit_type: drug.unit_type ?? 'Pack', selling_price: String(drug.selling_price ?? ''),
+    reorder_level: String(drug.reorder_level ?? 10), requires_prescription: !!drug.requires_prescription, is_active: drug.is_active ?? true,
   });
-  const [costLoaded, setCostLoaded] = useState(!drug.id);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f, v: any) => setF((x) => ({ ...x, [k]: v }));
 
-  useEffect(() => {
-    if (!drug.id) return;
-    supabase.rpc('get_drug_costs').then(({ data }) => {
-      const hit = (data as any[] | null)?.find((r) => r.drug_id === drug.id);
-      if (hit) { setF((x) => ({ ...x, cost_price: String(hit.cost_price) })); setCostLoaded(true); }
-    });
-  }, [drug.id]);
 
   const save = async () => {
     if (!f.name.trim()) return toast('Product name is required.', 'error');
@@ -148,10 +140,9 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
     const body: Record<string, any> = {
       name: f.name.trim(), generic_name: f.generic_name.trim() || null, category: f.category.trim() || null, nafdac_number: f.nafdac_number.trim() || null,
       barcode: f.barcode.trim() || null, unit_type: f.unit_type.trim() || 'Pack', selling_price: Number(f.selling_price),
-      wholesale_price: f.wholesale_price === '' ? null : Number(f.wholesale_price), reorder_level: Math.max(0, parseInt(f.reorder_level, 10) || 0),
+      reorder_level: Math.max(0, parseInt(f.reorder_level, 10) || 0),
       requires_prescription: f.requires_prescription, is_active: f.is_active,
     };
-    if (costLoaded && f.cost_price !== '') body.cost_price = Number(f.cost_price);
     const { error } = drug.id ? await supabase.from('drugs').update(body).eq('id', drug.id) : await supabase.from('drugs').insert(body);
     setBusy(false);
     if (error) return toast(error.code === '23505' ? 'A product with this name or barcode already exists.' : errMsg(error), 'error');
@@ -170,8 +161,6 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
         <Field label="Unit type"><Input value={f.unit_type} onChange={(e) => set('unit_type', e.target.value)} placeholder="Card / Pack / Bottle" /></Field>
         <Field label="Reorder level"><Input inputMode="numeric" value={f.reorder_level} onChange={(e) => set('reorder_level', e.target.value)} /></Field>
         <Field label="Selling price *"><Input inputMode="decimal" value={f.selling_price} onChange={(e) => set('selling_price', e.target.value)} /></Field>
-        <Field label="Wholesale price"><Input inputMode="decimal" value={f.wholesale_price} onChange={(e) => set('wholesale_price', e.target.value)} /></Field>
-        <Field label="Cost price" hint={costLoaded ? undefined : 'Loading…'}><Input inputMode="decimal" disabled={!costLoaded} value={f.cost_price} onChange={(e) => set('cost_price', e.target.value)} /></Field>
         <div className="flex flex-col justify-end gap-2 pb-1">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.requires_prescription} onChange={(e) => set('requires_prescription', e.target.checked)} />Prescription required</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.is_active} onChange={(e) => set('is_active', e.target.checked)} />Active (sellable)</label>

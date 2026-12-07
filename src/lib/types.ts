@@ -8,6 +8,9 @@ export interface Profile {
   role: Role;
   branch_id: string | null;
   is_active: boolean;
+  /** Effective staff duties loaded from the server; undefined falls back to legacy role defaults. */
+  permission_keys?: string[];
+  permissions_managed?: boolean;
 }
 
 export interface Drug {
@@ -19,7 +22,8 @@ export interface Drug {
   barcode: string | null;
   unit_type: string;
   selling_price: number;
-  wholesale_price: number | null;
+  /** Returned only by the administrator-only wholesale RPC, never the normal catalogue. */
+  wholesale_price?: number | null;
   requires_prescription: boolean;
   reorder_level: number;
   is_active: boolean;

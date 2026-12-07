@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Ban, CheckCircle2, Copy, KeyRound, LogOut, Mail, Pencil, Trash2, UserPlus } from 'lucide-react';
+import { Ban, CheckCircle2, Copy, KeyRound, LogOut, Mail, Pencil, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import { callAdmin, errMsg, supabase } from '../lib/supabase';
 import { useAsync } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
@@ -20,6 +20,11 @@ export default function Users() {
   const [suspendFor, setSuspendFor] = useState<any | null>(null);
   const [deleteFor, setDeleteFor] = useState<any | null>(null);
   const [secret, setSecret] = useState<{ email: string; password: string; created: boolean; role?: Role } | null>(null);
+  const [dutyFor, setDutyFor] = useState<any | null>(null);
+  const [dutyCatalog, setDutyCatalog] = useState<any[]>([]);
+  const [dutyKeys, setDutyKeys] = useState<string[]>([]);
+  const [dutyManaged, setDutyManaged] = useState(false);
+  const [dutyBusy, setDutyBusy] = useState(false);
 
   const users = useAsync(async () => {
     const [p, b, o] = await Promise.all([supabase.from('profiles').select('*').order('created_at'), supabase.from('branches').select('id,name,code').order('name'), supabase.rpc('admin_user_overview')]);
@@ -68,6 +73,38 @@ export default function Users() {
     return null;
   };
 
+  const openDuties = async (u: any) => {
+    if (u.role === 'admin') return toast('Administrator permissions are protected and cannot be reduced here.', 'info');
+    if (u.role === 'customer') return toast('Customer accounts do not receive staff duties.', 'info');
+    setDutyBusy(true);
+    const [result, catalog] = await Promise.all([
+      supabase.rpc('admin_get_staff_permissions', { p_user: u.id }),
+      supabase.from('staff_permission_catalog').select('permission_key,module,label,description,sensitive,sort_order').order('sort_order'),
+    ]);
+    setDutyBusy(false);
+    if (result.error || catalog.error) return toast(errMsg(result.error ?? catalog.error), 'error');
+    setDutyFor(u);
+    setDutyKeys((result.data?.permissions ?? []) as string[]);
+    setDutyManaged(!!result.data?.managed);
+    setDutyCatalog((catalog.data ?? []) as any[]);
+  };
+
+  const saveDuties = async (managed: boolean) => {
+    if (!dutyFor) return;
+    setDutyBusy(true);
+    const { error } = await supabase.rpc('admin_set_staff_permissions', {
+      p_user: dutyFor.id,
+      p_permissions: managed ? dutyKeys : [],
+      p_managed: managed,
+      p_note: managed ? 'Administrator updated assigned staff duties' : 'Returned staff account to role defaults',
+    });
+    setDutyBusy(false);
+    if (error) return toast(errMsg(error), 'error');
+    toast(managed ? 'Staff duties saved and added to the audit trail. They take effect when the staff member reloads or signs in again.' : 'The staff account now uses its role defaults. The change takes effect when they reload or sign in again.');
+    setDutyFor(null);
+    users.reload();
+  };
+
   const emailReset = async (u: any) => {
     if (!u.email) return toast('This user has no email on file.', 'error');
     const m = await sendReset(u.email);
@@ -93,6 +130,7 @@ export default function Users() {
                   <Button size="sm" title="Give a temporary password" onClick={() => setResetFor(u)}><KeyRound size={14} /></Button>
                   <Button size="sm" title="Email a reset link" onClick={() => emailReset(u)}><Mail size={14} /></Button>
                   <Button size="sm" onClick={() => setEdit(u)}><Pencil size={14} />Edit</Button>
+                  <Button size="sm" disabled={u.role === 'admin' || u.role === 'customer'} title={u.role === 'admin' ? 'Administrator permissions are protected' : u.role === 'customer' ? 'Customer accounts do not receive staff duties' : 'Assign individual duties'} onClick={() => void openDuties(u)}><ShieldCheck size={14} />Duties</Button>
                   {u.id !== profile?.id && <>
                     <Button size="sm" title="Sign out on every device" onClick={() => signOutUser(u)}><LogOut size={14} /></Button>
                     {u.is_active ? <Button size="sm" title="Suspend: block this account" onClick={() => setSuspendFor(u)}><Ban size={14} /></Button>
@@ -115,6 +153,7 @@ export default function Users() {
         message={`${suspendFor.full_name || suspendFor.email} is signed out on every device straight away and cannot sign in until you reactivate the account. Their records are kept.`} />}
       {deleteFor && <PasswordConfirm title="Delete this account?" danger confirmLabel="Delete account" typeToConfirm={deleteFor.email ?? undefined} onClose={() => setDeleteFor(null)} onConfirm={doDelete}
         message={`This removes ${deleteFor.full_name || deleteFor.email} for good. If they already have sales, deliveries or stock entries on record, those records must stay, so the account is closed (cannot sign in) instead of erased.`} />}
+      {dutyFor && <PermissionsDialog user={dutyFor} catalog={dutyCatalog} permissions={dutyKeys} managed={dutyManaged} busy={dutyBusy} onPermissionsChange={setDutyKeys} onClose={() => setDutyFor(null)} onSave={() => saveDuties(true)} onReset={() => saveDuties(false)} />}
       {secret && <SecretDialog {...secret} onClose={() => setSecret(null)} />}
     </>
   );
@@ -168,6 +207,54 @@ function AddUser({ branches, onClose, onCreate }: { branches: any[]; onClose: ()
   );
 }
 
+
+function PermissionsDialog({ user, catalog, permissions, managed, busy, onPermissionsChange, onClose, onSave, onReset }: {
+  user: any;
+  catalog: { permission_key: string; module: string; label: string; description: string; sensitive: boolean; sort_order: number }[];
+  permissions: string[];
+  managed: boolean;
+  busy: boolean;
+  onPermissionsChange: (keys: string[]) => void;
+  onClose: () => void;
+  onSave: () => void;
+  onReset: () => void;
+}) {
+  const groups = catalog.reduce((out, p) => {
+    (out[p.module] ??= []).push(p);
+    return out;
+  }, {} as Record<string, typeof catalog>);
+
+  const toggle = (key: string, checked: boolean) => {
+    onPermissionsChange(checked ? [...new Set([...permissions, key])] : permissions.filter((x) => x !== key));
+  };
+
+  return (
+    <Modal title={'Assign duties · ' + (user.full_name || user.email)} onClose={onClose} wide
+      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={onReset} disabled={busy}>Use role defaults</Button><Button variant="primary" loading={busy} onClick={onSave}>Save assigned duties</Button></>}>
+      <div className="mb-3 rounded-lg border border-line bg-surface2 p-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2"><b>{ROLE_LABEL[user.role as Role]}</b><Badge tone={managed ? 'info' : 'neutral'}>{managed ? 'Custom duties active' : 'Using role defaults'}</Badge></div>
+        <p className="mt-1 text-xs text-muted">Selecting duties activates this exact per-person permission set. Clearing all boxes gives the staff member no staff screens. Use role defaults to restore the standard access set for their current role.</p>
+        <p className="mt-1 text-xs text-muted">Sensitive database operations still enforce their existing server-side role checks; a visible screen does not bypass those checks.</p>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {Object.entries(groups).map(([module, list]) => (
+          <section key={module} className="rounded-xl border border-line p-3">
+            <h3 className="mb-2 text-sm font-semibold">{module}</h3>
+            <div className="space-y-2">
+              {list.map((p) => (
+                <label key={p.permission_key} className="flex cursor-pointer items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-0.5 accent-[var(--brand)]" checked={permissions.includes(p.permission_key)} onChange={(e) => toggle(p.permission_key,e.target.checked)} />
+                  <span className="min-w-0"><span className="font-medium">{p.label}{p.sensitive && <span className="ml-1 text-[10px] text-warn">Sensitive</span>}</span><span className="block text-xs text-muted">{p.description}</span></span>
+                </label>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
 function EditUser({ user, self, branches, onClose, onSave }: { user: any; self: boolean; branches: any[]; onClose: () => void; onSave: (f: any) => void }) {
   const [f, setF] = useState({ full_name: user.full_name ?? '', phone: user.phone ?? '', role: user.role as Role, branch_id: user.branch_id ?? '', is_active: user.is_active });
   return (
@@ -191,7 +278,7 @@ function HowToSignIn() {
         <li>Click <b className="text-fg">Add user</b>, fill in their name and email, choose their <b className="text-fg">role</b> and <b className="text-fg">branch</b> (a branch is needed to sell or receive stock), then <b className="text-fg">Create account</b>.</li>
         <li>Copy the message shown and send it to them privately. It has the website, their email and a one-time temporary password.</li>
         <li>They open the website on <b className="text-fg">their own device</b> (or a private/incognito window on the same computer, or sign out first), sign in with that email and temporary password, then choose a new password.</li>
-        <li>Everyone can work at the same time. Each person sees only the menu for their role, and the system enforces it on the server too.</li>
+        <li>Everyone can work at the same time. Administrators can open Duties beside each staff account and assign the individual screens and tasks that person needs. Database role checks remain an additional safeguard.</li>
       </ol>
       <ul className="mt-3 grid gap-x-6 gap-y-1 text-muted sm:grid-cols-2">
         <li><b className="text-fg">Administrator:</b> everything, including Users, Settings and discount permissions.</li>

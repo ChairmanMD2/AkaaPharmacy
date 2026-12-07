@@ -37,9 +37,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!s) { setProfile(null); return; }
     const { data, error } = await supabase.from('profiles').select('id,full_name,email,phone,role,branch_id,is_active').eq('id', s.user.id).maybeSingle();
     if (data) {
-      setCacheScope((data as Profile).id);
-      setProfile(data as Profile);
-      localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+      // Permission rows are loaded from a server-side function; the cached role remains the fallback
+      // while older previews or offline sessions do not yet have the RBAC migration.
+      const { data: permissionKeys, error: permissionError } = await supabase.rpc('my_staff_permissions');
+      const nextProfile: Profile = {
+        ...(data as Profile),
+        ...(permissionError ? {} : { permission_keys: Array.isArray(permissionKeys) ? permissionKeys : [] }),
+      };
+      setCacheScope(nextProfile.id);
+      setProfile(nextProfile);
+      localStorage.setItem(CACHE_KEY, JSON.stringify(nextProfile));
     } else if (error) {
       const c = readCache();
       if (c && c.id === s.user.id) { setCacheScope(c.id); setProfile(c); } // offline: use the last known profile

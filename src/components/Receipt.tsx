@@ -13,13 +13,14 @@ export function ReceiptBody({ sale, settings, branch }: { sale: PendingSale; set
   return (
     <div className="receipt">
       <div style={{ textAlign: 'center' }}>
-        <div style={{ fontWeight: 700, fontSize: 15 }}>{settings.business_name ?? 'AkaaPharmacy'}</div>
+        <div style={{ fontWeight: 700, fontSize: 15 }}>{settings.business_name ?? 'AKAA PHARMACY'}</div>
         {settings.business_address && <div>{settings.business_address}</div>}
         {settings.business_phone && <div>Tel: {settings.business_phone}</div>}
       </div>
       <hr style={{ margin: '6px 0', borderTop: '1px dashed #000' }} />
-      {sale.receipt_ref && <div style={{ fontWeight: 700 }}>Receipt no.: {sale.receipt_ref}</div>}
-      <div>System ref: {sale.receipt_no ?? sale.local_ref}</div>
+      <div style={{ fontWeight: 700 }}>Receipt no.: {sale.receipt_no ?? 'Pending server assignment'}</div>
+      {!sale.receipt_no && <div>Provisional local ref: {sale.local_ref}</div>}
+      {sale.receipt_ref && <div>Legacy paper reference: {sale.receipt_ref}</div>}
       <div>Date: {fmtDateTime(sale.sold_at)}</div>
       {branch && <div>Branch: {branch}</div>}
       <div>Cashier: {sale.cashier_name}</div>
