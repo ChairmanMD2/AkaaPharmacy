@@ -6,12 +6,13 @@ import { errMsg, supabase } from '../lib/supabase';
 import { useAsync, useOnline } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { fmtDateTime, money, uid } from '../lib/format';
-import { PAY_LABEL, type Drug, type PayMethod, type Role } from '../lib/types';
+import { PAY_LABEL, type Drug, type PayMethod } from '../lib/types';
 import { Badge, Button, Card, Confirm, Drawer, Empty, ErrorBox, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { PaystackModal } from '../components/PaystackModal';
 import { FileViewer } from '../components/FileViewer';
 import { runOrQueue } from '../lib/outbox';
+import { can } from '../lib/permissions';
 
 export const ORDER_STATUS: Record<string, { label: string; tone: 'neutral' | 'ok' | 'warn' | 'bad' | 'info' | 'brand' }> = {
   placed: { label: 'Placed', tone: 'info' },
@@ -34,7 +35,7 @@ export default function Orders() {
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const { profile } = useAuth();
-  const canCreate = profile?.role === 'admin' || profile?.role === 'pharmacist' || profile?.role === 'cashier';
+  const canCreate = can(profile?.role, 'orders_create', profile?.permission_keys);
 
   const orders = useAsync(async () => {
     const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(300);
@@ -152,7 +153,7 @@ function NewOrder({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
 function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { profile } = useAuth();
   const toast = useToast();
-  const role = profile?.role as Role;
+  const role = profile?.role;
   const [modal, setModal] = useState<null | 'pay' | 'dispatch' | 'cancel' | 'reject' | 'pickup' | 'return'>(null);
   const [text, setText] = useState('');
   const [rxPath, setRxPath] = useState<string | null>(null);
@@ -177,9 +178,12 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const { o, pays, names } = d.data;
   const verified = pays.filter((p) => p.status === 'verified').reduce((s, p) => s + Number(p.amount), 0);
   const job = (o.delivery_jobs ?? []).find((j: any) => ['assigned', 'picked_up', 'in_transit'].includes(j.status)) ?? (o.delivery_jobs ?? [])[0];
-  const cashierish = ['admin', 'pharmacist', 'cashier'].includes(role);
-  const pharm = ['admin', 'pharmacist'].includes(role);
-  const stockish = ['admin', 'pharmacist', 'inventory_officer'].includes(role);
+  const canVerifyPayments = can(profile?.role, 'verify_payment', profile?.permission_keys);
+  const canReviewRx = can(profile?.role, 'orders_review', profile?.permission_keys)
+    && (profile?.role === 'admin' || profile?.role === 'pharmacist');
+  const canFulfilOrders = can(profile?.role, 'orders', profile?.permission_keys);
+  const canDispatch = can(profile?.role, 'deliveries', profile?.permission_keys);
+  const canReturnStock = can(profile?.role, 'stock_movement_full', profile?.permission_keys);
   const rpc = (fn: string, args: any) => supabase.rpc(fn, args);
 
   const upload = async (file: File) => {
@@ -193,22 +197,22 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const viewRx = (path: string) => setRxPath(path);
 
   const actions: React.ReactNode[] = [];
-  if (o.status === 'placed' && cashierish) {
+  if (o.status === 'placed' && canVerifyPayments) {
     actions.push(<Button key="pay" onClick={() => setModal('pay')}>Record payment</Button>);
     actions.push(<Button key="conf" variant="primary" onClick={() => act(() => rpc('order_confirm_payment', { p_order: o.id }), 'Payment confirmed.')}>{o.payment_mode === 'cod' ? 'Accept (cash on delivery)' : 'Confirm payment'}</Button>);
   }
-  if (o.status === 'payment_confirmed' && o.requires_prescription && pharm) {
+  if (o.status === 'payment_confirmed' && o.requires_prescription && canReviewRx) {
     actions.push(<Button key="rej" onClick={() => setModal('reject')}>Reject prescription</Button>);
     actions.push(<Button key="app" variant="primary" onClick={() => act(() => rpc('order_pharmacist_review', { p_order: o.id, p_approve: true }), 'Prescription approved.')}>Approve prescription</Button>);
   }
-  if (((o.status === 'payment_confirmed' && !o.requires_prescription) || o.status === 'pharmacist_approved') && stockish)
+  if (((o.status === 'payment_confirmed' && !o.requires_prescription) || o.status === 'pharmacist_approved') && canFulfilOrders)
     actions.push(<Button key="alloc" variant="primary" onClick={() => act(() => rpc('order_allocate', { p_order: o.id }), 'Stock reserved.')}>Reserve stock</Button>);
   if (o.status === 'allocated' && stockish) actions.push(<Button key="pack" variant="primary" onClick={() => act(() => rpc('order_pack', { p_order: o.id }), 'Marked as packed.')}>Mark packed</Button>);
-  if (o.status === 'packed' && stockish) actions.push(o.fulfilment === 'delivery'
-    ? <Button key="disp" variant="primary" onClick={() => setModal('dispatch')}>Dispatch…</Button>
+  if (o.status === 'packed' && (canFulfilOrders || canDispatch)) actions.push(o.fulfilment === 'delivery'
+    ? (canDispatch ? <Button key="disp" variant="primary" onClick={() => setModal('dispatch')}>Dispatch…</Button> : null)
     : <Button key="pick" variant="primary" onClick={() => setModal('pickup')}>Customer collected…</Button>);
-  if (o.status === 'failed_delivery' && stockish) actions.push(<Button key="ret" variant="primary" onClick={() => setModal('return')}>Return stock to shelf</Button>);
-  if (['placed', 'payment_confirmed', 'pharmacist_approved', 'allocated', 'packed'].includes(o.status) && cashierish) actions.push(<Button key="can" variant="danger" onClick={() => setModal('cancel')}>Cancel order</Button>);
+  if (o.status === 'failed_delivery' && canReturnStock) actions.push(<Button key="ret" variant="primary" onClick={() => setModal('return')}>Return stock to shelf</Button>);
+  if (['placed', 'payment_confirmed', 'pharmacist_approved', 'allocated', 'packed'].includes(o.status) && canFulfilOrders) actions.push(<Button key="can" variant="danger" onClick={() => setModal('cancel')}>Cancel order</Button>);
 
   return (
     <Drawer title={<span>{o.order_no} <Badge tone={ORDER_STATUS[o.status]?.tone}>{ORDER_STATUS[o.status]?.label}</Badge></span>} onClose={onClose} footer={actions.length ? <>{actions}</> : undefined}>
