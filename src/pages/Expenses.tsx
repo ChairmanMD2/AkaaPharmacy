@@ -18,7 +18,7 @@ const total = (r: { unit: string; qty: string }) => Math.round((Number(r.unit) |
 export default function Expenses() {
   const { profile } = useAuth();
   const toast = useToast();
-  const reviewer = can(profile?.role, 'expenses_review');
+  const reviewer = can(profile?.role, 'expenses_review', profile?.permission_keys);
   const [rows, setRows] = useState<Row[]>([blank()]);
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<'month' | 'range'>('month');
