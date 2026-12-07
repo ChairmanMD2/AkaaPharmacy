@@ -451,9 +451,9 @@ export default function POS() {
         </div>
 
         <div className="space-y-3 border-t border-line p-4">
-          <label className="block text-sm"><span className="mb-1 block font-medium">Receipt number{needRef ? ' *' : ''}</span>
-            <Input aria-label="Receipt number" data-scan-ignore placeholder="Number on the receipt book / invoice" value={receiptRef} maxLength={60} onChange={(e) => setReceiptRef(e.target.value)} />
-          </label>
+          {needRef && <label className="block text-sm"><span className="mb-1 block font-medium">Legacy receipt book reference</span>
+            <Input aria-label="Legacy receipt book reference" data-scan-ignore placeholder="Optional historical paper reference" value={receiptRef} maxLength={60} onChange={(e) => setReceiptRef(e.target.value)} />
+          </label>}
           <div className="flex items-center gap-2">
             <Input className="flex-1" placeholder="Customer (optional)" value={customer} onChange={(e) => setCustomer(e.target.value)} />
             <Button size="sm" onClick={() => setSvcOpen(true)} title="Add a service charge to this invoice"><Wrench size={14} />Service</Button>
