@@ -28,7 +28,7 @@ const MAP: Record<Feature, Role[]> = {
   verify_payment: ['admin', 'pharmacist', 'cashier'],
   courier_app: ['rider', 'courier', 'admin', 'pharmacist'],
   system: ['admin'],
-  history: ['admin', 'cashier'],
+  history: ['admin'],
 };
 
 /**
