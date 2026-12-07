@@ -8,6 +8,9 @@ export interface Profile {
   role: Role;
   branch_id: string | null;
   is_active: boolean;
+  /** Effective staff duties loaded from the server; undefined falls back to legacy role defaults. */
+  permission_keys?: string[];
+  permissions_managed?: boolean;
 }
 
 export interface Drug {
