@@ -114,7 +114,7 @@ export default function Inventory() {
         )}
         {shown.length > 300 && <p className="border-t border-line p-3 text-center text-xs text-muted">Showing the first 300 of {shown.length}. Refine your search.</p>}
       </Card>
-      {edit && <DrugModal drug={edit} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
+      {edit && <DrugModal drug={edit} isAdmin={profile?.role === 'admin'} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
       {batchesOf && <BatchesDrawer drug={batchesOf} write={write} onClose={() => setBatchesOf(null)} onChanged={() => pullCatalog(profile?.branch_id ?? null)} />}
       {importing && <ImportModal branch={profile?.branch_id ?? null} onClose={() => setImporting(false)} onDone={() => pullCatalog(profile?.branch_id ?? null)} />}
     </>
@@ -122,7 +122,7 @@ export default function Inventory() {
 }
 
 // ───────────── add / edit product ─────────────
-function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: () => void; onSaved: () => void }) {
+function DrugModal({ drug, isAdmin, onClose, onSaved }: { drug: Partial<Drug>; isAdmin: boolean; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({
     name: drug.name ?? '', generic_name: drug.generic_name ?? '', category: drug.category ?? '', nafdac_number: drug.nafdac_number ?? '',
@@ -134,12 +134,12 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
   const set = (k: keyof typeof f, v: any) => setF((x) => ({ ...x, [k]: v }));
 
   useEffect(() => {
-    if (!drug.id) return;
+    if (!drug.id || !isAdmin) return;
     supabase.rpc('get_drug_costs').then(({ data }) => {
       const hit = (data as any[] | null)?.find((r) => r.drug_id === drug.id);
       if (hit) { setF((x) => ({ ...x, cost_price: String(hit.cost_price) })); setCostLoaded(true); }
     });
-  }, [drug.id]);
+  }, [drug.id, isAdmin]);
 
   const save = async () => {
     if (!f.name.trim()) return toast('Product name is required.', 'error');
@@ -170,7 +170,7 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
         <Field label="Unit type"><Input value={f.unit_type} onChange={(e) => set('unit_type', e.target.value)} placeholder="Card / Pack / Bottle" /></Field>
         <Field label="Reorder level"><Input inputMode="numeric" value={f.reorder_level} onChange={(e) => set('reorder_level', e.target.value)} /></Field>
         <Field label="Selling price *"><Input inputMode="decimal" value={f.selling_price} onChange={(e) => set('selling_price', e.target.value)} /></Field>
-        <Field label="Cost price" hint={costLoaded ? undefined : 'Loading…'}><Input inputMode="decimal" disabled={!costLoaded} value={f.cost_price} onChange={(e) => set('cost_price', e.target.value)} /></Field>
+        {isAdmin && <Field label="Purchase cost" hint={costLoaded ? undefined : 'Loading…'}><Input inputMode="decimal" disabled={!costLoaded} value={f.cost_price} onChange={(e) => set('cost_price', e.target.value)} /></Field>}
         <div className="flex flex-col justify-end gap-2 pb-1">
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.requires_prescription} onChange={(e) => set('requires_prescription', e.target.checked)} />Prescription required</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.is_active} onChange={(e) => set('is_active', e.target.checked)} />Active (sellable)</label>
