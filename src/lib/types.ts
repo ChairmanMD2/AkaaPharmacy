@@ -22,7 +22,8 @@ export interface Drug {
   barcode: string | null;
   unit_type: string;
   selling_price: number;
-  wholesale_price: number | null;
+  /** Returned only by the administrator-only wholesale RPC, never the normal catalogue. */
+  wholesale_price?: number | null;
   requires_prescription: boolean;
   reorder_level: number;
   is_active: boolean;
