@@ -3,7 +3,7 @@ import { Pencil, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useAsync } from '../lib/hooks';
 import { supabase, errMsg } from '../lib/supabase';
 import { money, num } from '../lib/format';
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, SearchInput, Spinner, Table, Td } from '../components/ui';
+import { Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, SearchInput, Spinner, Table, Td } from '../components/ui';
 import { useToast } from '../components/toast';
 
 interface WholesaleRow {
