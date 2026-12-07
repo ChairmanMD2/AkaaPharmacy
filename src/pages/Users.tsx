@@ -75,6 +75,7 @@ export default function Users() {
 
   const openDuties = async (u: any) => {
     if (u.role === 'admin') return toast('Administrator permissions are protected and cannot be reduced here.', 'info');
+    if (u.role === 'customer') return toast('Customer accounts do not receive staff duties.', 'info');
     setDutyBusy(true);
     const [result, catalog] = await Promise.all([
       supabase.rpc('admin_get_staff_permissions', { p_user: u.id }),
@@ -129,7 +130,7 @@ export default function Users() {
                   <Button size="sm" title="Give a temporary password" onClick={() => setResetFor(u)}><KeyRound size={14} /></Button>
                   <Button size="sm" title="Email a reset link" onClick={() => emailReset(u)}><Mail size={14} /></Button>
                   <Button size="sm" onClick={() => setEdit(u)}><Pencil size={14} />Edit</Button>
-                  <Button size="sm" disabled={u.role === 'admin'} title={u.role === 'admin' ? 'Administrator permissions are protected' : 'Assign individual duties'} onClick={() => void openDuties(u)}><ShieldCheck size={14} />Duties</Button>
+                  <Button size="sm" disabled={u.role === 'admin' || u.role === 'customer'} title={u.role === 'admin' ? 'Administrator permissions are protected' : u.role === 'customer' ? 'Customer accounts do not receive staff duties' : 'Assign individual duties'} onClick={() => void openDuties(u)}><ShieldCheck size={14} />Duties</Button>
                   {u.id !== profile?.id && <>
                     <Button size="sm" title="Sign out on every device" onClick={() => signOutUser(u)}><LogOut size={14} /></Button>
                     {u.is_active ? <Button size="sm" title="Suspend: block this account" onClick={() => setSuspendFor(u)}><Ban size={14} /></Button>
