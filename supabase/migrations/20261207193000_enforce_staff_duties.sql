@@ -53,7 +53,9 @@ grant execute on function public.assert_stock_adjustment_permission(text) to aut
 
 -- Standard role defaults mirror the existing operational capabilities.
 insert into public.staff_role_permissions(role,permission_key) values
-('pharmacist','stock_movement_full'),\n('pharmacist','expired_remove'),\n('pharmacist','courier_app'),
+('pharmacist','stock_movement_full'),
+('pharmacist','expired_remove'),
+('pharmacist','courier_app'),
 ('pharmacist','orders_review'),
 ('cashier','orders_review'),
 ('cashier','orders_create'),
@@ -122,13 +124,13 @@ begin
       rewritten := regexp_replace(
         def,
         '([A-Za-z_][A-Za-z_0-9]*[[:space:]]*:=[[:space:]]*|perform[[:space:]]+)public[.]assert_role\([^;]*\);',
-        E'\1public.assert_stock_adjustment_permission(p_type);'
+        chr(92) || '1public.assert_stock_adjustment_permission(p_type);'
       );
     else
       rewritten := regexp_replace(
         def,
         '([A-Za-z_][A-Za-z_0-9]*[[:space:]]*:=[[:space:]]*|perform[[:space:]]+)public[.]assert_role\([^;]*\);',
-        E'\1public.assert_staff_permission(''' || item.permission_key || ''');'
+        chr(92) || '1public.assert_staff_permission(''' || item.permission_key || ''');'
       );
     end if;
 
