@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { useAsync, useDebounced } from '../lib/hooks';
 import { supabase, errMsg } from '../lib/supabase';
 import { fmtDateTime } from '../lib/format';
