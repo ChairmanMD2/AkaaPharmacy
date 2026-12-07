@@ -48,7 +48,7 @@ security definer
 set search_path = ''
 as $function$
 begin
-  perform public.assert_staff_permission('system');
+  perform public.assert_staff_permission('history');
 
   return query
   with all_events as (
