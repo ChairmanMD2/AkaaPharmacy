@@ -56,6 +56,61 @@ function newReference(): string {
   return `AKP${ymd}${[...b].map((x) => ALNUM[x % ALNUM.length]).join('')}`;
 }
 
+async function reconcileCustomerOrderAttempt(admin: any, orderId: string, secret: string): Promise<'none' | 'pending' | 'paid' | 'error'> {
+  const { data: prior, error: readError } = await admin.from('paystack_transactions')
+    .select('reference,status,amount,currency')
+    .eq('order_id', orderId).eq('purpose', 'order')
+    .in('status', ['initiated', 'success'])
+    .order('created_at', { ascending: false }).limit(1).maybeSingle();
+  if (readError) return 'error';
+  if (!prior) return 'none';
+
+  if (prior.status === 'success') {
+    const { data, error } = await admin.rpc('finalize_customer_paystack_order', { p_reference: prior.reference });
+    return !error && data?.ok === true ? 'paid' : 'error';
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(prior.reference)}`, {
+      headers: { Authorization: `Bearer ${secret}` },
+    });
+  } catch {
+    return 'pending';
+  }
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.status) return 'pending';
+
+  const payment = payload.data ?? {};
+  const now = new Date().toISOString();
+  if (payment.status === 'success') {
+    const expected = Math.round(Number(prior.amount) * 100);
+    if (Number(payment.amount) !== expected || payment.currency !== prior.currency) {
+      await admin.from('paystack_transactions').update({
+        status: 'failed', gateway_response: 'Amount or currency did not match during retry reconciliation', verified_at: now,
+      }).eq('reference', prior.reference).eq('status', 'initiated');
+      return 'error';
+    }
+    const { error: updateError } = await admin.from('paystack_transactions').update({
+      status: 'success', channel: payment.channel ?? null,
+      gateway_response: payment.gateway_response ?? null,
+      paid_at: payment.paid_at ?? now, verified_at: now,
+    }).eq('reference', prior.reference).eq('status', 'initiated');
+    if (updateError) return 'error';
+    const { data, error } = await admin.rpc('finalize_customer_paystack_order', { p_reference: prior.reference });
+    return !error && data?.ok === true ? 'paid' : 'error';
+  }
+
+  if (['failed', 'reversed', 'abandoned'].includes(String(payment.status))) {
+    const { error } = await admin.from('paystack_transactions').update({
+      status: 'failed', gateway_response: payment.gateway_response ?? payment.status, verified_at: now,
+    }).eq('reference', prior.reference).eq('status', 'initiated');
+    return error ? 'error' : 'none';
+  }
+
+  return 'pending';
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json(405, { error: 'POST only' });
@@ -97,6 +152,12 @@ Deno.serve(async (req) => {
         return json(403, { error: 'Not allowed.' });
       }
       order_id = o.id;
+      if (me.role === 'customer') {
+        const previous = await reconcileCustomerOrderAttempt(admin, order_id, secret);
+        if (previous === 'paid') return json(409, { error: 'This order already has a confirmed Paystack payment. Refresh your orders.' });
+        if (previous === 'pending') return json(409, { error: 'A previous payment is still processing. Do not start another payment; refresh this page shortly.' });
+        if (previous === 'error') return json(503, { error: 'The previous payment needs reconciliation by the pharmacy. No new payment was started.' });
+      }
     }
 
     const amount = Number(body.amount);
@@ -112,18 +173,49 @@ Deno.serve(async (req) => {
     try { const cb = new URL(String(body.callback_url ?? '')); if (cb.origin === req.headers.get('origin')) callback_url = cb.toString(); } catch { /* none */ }
 
     const reference = newReference();
-    const res = await fetch('https://api.paystack.co/transaction/initialize', {
+    const transaction = {
+      reference, branch_id: paymentBranchId, purpose, amount, currency: 'NGN',
+      customer_email: email, status: 'initiated', initiated_by: me.id, order_id,
+    };
+
+    // Create order attempts before calling the gateway. A partial unique index allows
+    // only one open order checkout, including when two requests arrive at the same time.
+    let orderAttemptRecorded = false;
+    if (purpose === 'order') {
+      const { error } = await admin.from('paystack_transactions').insert(transaction);
+      if (error) {
+        if (error.code === '23505') return json(409, { error: 'A payment attempt is already open for this order. Complete or reconcile that attempt before trying again.' });
+        return json(500, { error: 'Could not safely reserve a payment attempt: ' + error.message });
+      }
+      orderAttemptRecorded = true;
+    }
+
+    let res: Response;
+    try {
+      res = await fetch('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
       headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, amount: Math.round(amount * 100), currency: 'NGN', reference, callback_url, metadata: { purpose, order_id, branch_id: paymentBranchId, initiated_by: me.id, customer_order: me.role === 'customer' } }),
-    });
+      });
+    } catch {
+      // The gateway may have accepted the request even when this connection timed out.
+      // Keep the order attempt open; the next request verifies this reference before retrying.
+      return json(502, { error: purpose === 'order' ? 'Checkout could not be confirmed. Do not start another payment; the pharmacy will reconcile this attempt.' : 'Could not reach Paystack.' });
+    }
     const j = await res.json().catch(() => null);
-    if (!res.ok || !j?.status || !j?.data?.authorization_url) return json(502, { error: j?.message ?? 'Paystack could not start the payment.' });
+    if (!res.ok || !j?.status || !j?.data?.authorization_url) {
+      if (orderAttemptRecorded) {
+        await admin.from('paystack_transactions').update({
+          status: 'failed', gateway_response: j?.message ?? 'Paystack did not initialize the checkout', verified_at: new Date().toISOString(),
+        }).eq('reference', reference).eq('status', 'initiated');
+      }
+      return json(502, { error: j?.message ?? 'Paystack could not start the payment.' });
+    }
 
-    const { error } = await admin.from('paystack_transactions').insert({
-      reference, branch_id: paymentBranchId, purpose, amount, currency: 'NGN', customer_email: email, status: 'initiated', initiated_by: me.id, order_id,
-    });
-    if (error) return json(500, { error: 'Could not record the payment: ' + error.message });
+    if (!orderAttemptRecorded) {
+      const { error } = await admin.from('paystack_transactions').insert(transaction);
+      if (error) return json(500, { error: 'Could not record the payment: ' + error.message });
+    }
     return json(200, { reference, authorization_url: j.data.authorization_url });
   } catch (e) {
     return json(500, { error: 'Unexpected error: ' + (e instanceof Error ? e.message : String(e)) });
