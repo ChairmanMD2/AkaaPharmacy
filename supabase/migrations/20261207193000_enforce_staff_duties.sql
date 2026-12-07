@@ -295,7 +295,7 @@ declare
   me public.profiles;
   result jsonb;
 begin
-  me := public.assert_staff_permission('wholesale');
+  me := public.assert_role('admin');
 
   if p_field not in ('received_date','supply_date') then
     raise exception 'Invalid stock receipt date field';
