@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { Clock3, Minus, PauseCircle, Plus, Printer, ShieldAlert, Trash2, X, ScanBarcode, Wrench } from 'lucide-react';
 import { db } from '../lib/db';
 import { useAuth } from '../lib/auth';
+import { can } from '../lib/permissions';
 import { availableFromBatches, saveSaleLocal, syncAll } from '../lib/sync';
 import { daysUntil, money, num, todayISO } from '../lib/format';
 import type { Drug, PayMethod, PendingSale } from '../lib/types';
@@ -69,8 +70,9 @@ export default function POS() {
   const cartRef = useRef<HTMLDivElement>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const flash = (id: string) => { setFlashId(null); requestAnimationFrame(() => { setFlashId(id); setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 850); }); };
-  const canEditPrice = profile?.role === 'admin' || profile?.role === 'pharmacist';
-  const canRecordCredit = canEditPrice && !!profile?.branch_id;
+  const canEditPrice = can(profile?.role, 'pos_price_override', profile?.permission_keys);
+  const canRecordCredit = can(profile?.role, 'credit_accounts', profile?.permission_keys) && !!profile?.branch_id;
+  const canManageServices = can(profile?.role, 'services_manage', profile?.permission_keys);
   const online = useOnline();
   const settings = useLiveQuery(async () => (await db.meta.get('settings'))?.value ?? {}, [], {} as Record<string, any>);
   const paystackOn = settings.paystack_enabled === true || settings.paystack_enabled === 'true';
@@ -241,7 +243,7 @@ export default function POS() {
     if (needRef && !receiptRef.trim()) return 'Enter the receipt number first (the number on the receipt book or invoice).';
     if (!profile?.branch_id) return 'Your account has no branch assigned. Ask an administrator.';
     if (creditMode) {
-      if (!canRecordCredit) return 'Only an administrator or pharmacist can authorise a customer credit sale.';
+      if (!canRecordCredit) return 'Your account does not have the credit-account duty required to authorise a customer credit sale.';
       if (!creditCustomer?.account_id || !creditCustomer.is_active) return 'Select a customer with an active credit account, or open an account first.';
       if (!creditDueDate) return 'Choose a due date for this credit sale.';
       if (paid < 0 || !Number.isFinite(paid) || paid > total) return 'The amount paid cannot exceed the credit sale total.';
@@ -535,7 +537,7 @@ export default function POS() {
           )}
         </Modal>
       )}
-      {svcOpen && <ServicePicker canManage={canEditPrice} onClose={() => setSvcOpen(false)} onPick={(v) => setSvcs((a) => [...a, { key: uid(), service_id: v.service_id, description: v.description, price: v.price, qty: v.qty, d: noDisc() }])} />}
+      {svcOpen && <ServicePicker canManage={canManageServices} onClose={() => setSvcOpen(false)} onPick={(v) => setSvcs((a) => [...a, { key: uid(), service_id: v.service_id, description: v.description, price: v.price, qty: v.qty, d: noDisc() }])} />}
       {printNo && createPortal(
         <div className="printable print-only bg-white p-8 text-black">
           <h1 className="text-xl font-bold">{settings.business_name ?? 'AkaaPharmacy'}</h1>
