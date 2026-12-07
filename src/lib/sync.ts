@@ -9,7 +9,7 @@ import { pushOutbox } from './outbox';
 import { applyReceiptToBatches } from './receiptLocal';
 
 const DRUG_COLS =
-  'id,name,generic_name,category,nafdac_number,barcode,unit_type,selling_price,wholesale_price,requires_prescription,reorder_level,is_active';
+  'id,name,generic_name,category,nafdac_number,barcode,unit_type,selling_price,requires_prescription,reorder_level,is_active';
 const BATCH_COLS = 'id,drug_id,branch_id,batch_number,expiry_date,quantity_remaining,quantity_reserved';
 
 export interface SyncResult { pushed: number; failed: number; offline: boolean; message?: string }
