@@ -1,4 +1,4 @@
-// Starts a Paystack payment. Staff only (cashier, pharmacist, admin). The secret key lives only in Supabase secrets.
+// Starts a Paystack payment. Staff can collect POS/order payments; customers can pay only their own approved online order.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const cors = {
@@ -66,23 +66,44 @@ Deno.serve(async (req) => {
     if (!who?.user) return json(401, { error: 'Please sign in again.' });
     const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: me } = await admin.from('profiles').select('id,role,is_active,branch_id').eq('id', who.user.id).maybeSingle();
-    if (!me?.is_active || !['admin', 'pharmacist', 'cashier'].includes(me.role)) return json(403, { error: 'Not allowed.' });
+    if (!me?.is_active || !['admin', 'pharmacist', 'cashier', 'customer'].includes(me.role)) return json(403, { error: 'Not allowed.' });
 
     const secret = Deno.env.get('PAYSTACK_SECRET_KEY');
     const body = await req.json().catch(() => ({}));
     if (body.action === 'status') return json(200, { configured: Boolean(secret) });
     if (!secret) return json(503, { error: 'Paystack is not set up yet. An administrator must add the Paystack secret key on the server.' });
 
+    const purpose = body.purpose === 'order' ? 'order' : 'pos';
+    if (me.role === 'customer' && purpose !== 'order') return json(403, { error: 'Customer accounts can only pay for their own online orders.' });
+
+    let order_id: string | null = null;
+    let paymentBranchId: string | null = me.branch_id ?? null;
+    let expectedAmount: number | null = null;
+
+    if (purpose === 'order') {
+      const { data: o } = await admin.from('orders')
+        .select('id,branch_id,created_by,channel,status,review_status,total,customer_payment_status,customer_payment_submitted_at')
+        .eq('id', String(body.order_id ?? '')).maybeSingle();
+      if (!o) return json(400, { error: 'Order not found.' });
+
+      if (me.role === 'customer') {
+        if (o.created_by !== me.id || o.channel !== 'online') return json(403, { error: 'You can only pay for your own online order.' });
+        if (o.status !== 'allocated' || o.review_status !== 'approved') return json(409, { error: 'The pharmacy must approve and reserve your order before payment.' });
+        if (o.customer_payment_status === 'paid') return json(409, { error: 'This order is already paid.' });
+        if (o.customer_payment_submitted_at) return json(409, { error: 'A payment submission is already awaiting pharmacy review.' });
+        expectedAmount = Number(o.total);
+        paymentBranchId = o.branch_id;
+      } else if (me.role !== 'admin' && o.branch_id !== me.branch_id) {
+        return json(403, { error: 'Not allowed.' });
+      }
+      order_id = o.id;
+    }
+
     const amount = Number(body.amount);
     if (!Number.isFinite(amount) || amount < 100) return json(400, { error: 'The amount must be at least 100.' });
     if (amount > 20000000) return json(400, { error: 'That amount is too large for a single payment.' });
-    const purpose = body.purpose === 'order' ? 'order' : 'pos';
-    let order_id: string | null = null;
-    if (purpose === 'order') {
-      const { data: o } = await admin.from('orders').select('id,branch_id').eq('id', String(body.order_id ?? '')).maybeSingle();
-      if (!o) return json(400, { error: 'Order not found.' });
-      if (me.role !== 'admin' && o.branch_id !== me.branch_id) return json(403, { error: 'Not allowed.' });
-      order_id = o.id;
+    if (expectedAmount !== null && Math.abs(amount - expectedAmount) > 0.009) {
+      return json(400, { error: 'The payment amount must exactly match the approved order total.' });
     }
     const email = (typeof body.email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) ? body.email.trim() : (who.user.email ?? 'customer@example.com');
 
@@ -94,13 +115,13 @@ Deno.serve(async (req) => {
     const res = await fetch('https://api.paystack.co/transaction/initialize', {
       method: 'POST',
       headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, amount: Math.round(amount * 100), currency: 'NGN', reference, callback_url, metadata: { purpose, order_id, branch_id: me.branch_id, staff: me.id } }),
+      body: JSON.stringify({ email, amount: Math.round(amount * 100), currency: 'NGN', reference, callback_url, metadata: { purpose, order_id, branch_id: paymentBranchId, initiated_by: me.id, customer_order: me.role === 'customer' } }),
     });
     const j = await res.json().catch(() => null);
     if (!res.ok || !j?.status || !j?.data?.authorization_url) return json(502, { error: j?.message ?? 'Paystack could not start the payment.' });
 
     const { error } = await admin.from('paystack_transactions').insert({
-      reference, branch_id: me.branch_id, purpose, amount, currency: 'NGN', customer_email: email, status: 'initiated', initiated_by: me.id,
+      reference, branch_id: paymentBranchId, purpose, amount, currency: 'NGN', customer_email: email, status: 'initiated', initiated_by: me.id, order_id,
     });
     if (error) return json(500, { error: 'Could not record the payment: ' + error.message });
     return json(200, { reference, authorization_url: j.data.authorization_url });
