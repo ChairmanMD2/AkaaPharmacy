@@ -91,9 +91,8 @@ for each row execute function public.assign_aka_transaction_receipt();
 -- Attach the parent transaction receipt to all existing payment records without
 -- rewriting historic sale or order receipt numbers.
 update public.payments p
-set receipt_no = coalesce(s.receipt_no, o.order_no)
+set receipt_no = s.receipt_no
 from public.sales s
-full join public.orders o on false
 where p.sale_id = s.id
   and p.receipt_no is distinct from s.receipt_no;
 
@@ -102,6 +101,19 @@ set receipt_no = o.order_no
 from public.orders o
 where p.order_id = o.id
   and p.receipt_no is distinct from o.order_no;
+
+-- Record transaction creation as well as later changes in the append-only audit log.
+drop trigger if exists audit_orders_insert on public.orders;
+create trigger audit_orders_insert after insert on public.orders
+for each row execute function public.audit_row();
+
+drop trigger if exists audit_sales_insert on public.sales;
+create trigger audit_sales_insert after insert on public.sales
+for each row execute function public.audit_row();
+
+drop trigger if exists audit_payments_insert on public.payments;
+create trigger audit_payments_insert after insert on public.payments
+for each row execute function public.audit_row();
 
 create index if not exists payments_receipt_no_idx on public.payments (receipt_no)
 where receipt_no is not null;
