@@ -219,7 +219,7 @@ export default function Layout() {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-4 py-4"><Logo /><div><p className="font-semibold leading-tight tracking-tight text-[#c52d24]">AKAA PHARMACY</p><p className="text-xs text-muted">Pharmacy management</p></div></div>
+      <div className="flex items-center gap-2.5 px-4 py-4"><Logo /><div><p className="font-semibold leading-tight tracking-tight text-[#078b50]">AKAA PHARMACY</p><p className="text-xs text-muted">Pharmacy management</p></div></div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
         {nav.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === '/'}
