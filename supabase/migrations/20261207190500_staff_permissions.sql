@@ -25,6 +25,7 @@ insert into public.staff_permission_catalog(permission_key,module,label,descript
 ('expired_remove','Inventory','Remove expired stock','Write off expired items with a reason',true,110),
 ('low_stock','Inventory','View low stock','View products below reorder level',false,120),
 ('sales','Sales','View sales','View sales and transaction details',false,130),
+('reports','Reports','View reports','Open authorised report dashboards',false,135),
 ('sales_reports_all','Reports','View all sales reports','View consolidated sales reports across staff',true,140),
 ('sales_reports_own','Reports','View own sales reports','View only own sales reports',false,150),
 ('sales_reports_shift','Reports','View shift sales reports','View sales grouped by shift',false,160),
