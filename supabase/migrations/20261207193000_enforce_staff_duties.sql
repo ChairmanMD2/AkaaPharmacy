@@ -183,3 +183,157 @@ comment on function public.assert_staff_permission(text) is
   'Checks the active account and its centrally assigned duty before a protected RPC runs.';
 comment on function public.import_inventory(uuid,jsonb) is
   'Duty-checked stock importer. Non-admin imports cannot set purchase costs or wholesale prices.';
+
+
+-- Receiving history and batch purchase costs are sensitive. The normal staff
+-- functions may add quantities and lots, but only an administrator may persist
+-- or read purchase-cost values.
+alter function public.receive_stock(
+  uuid,uuid,text,date,integer,numeric,uuid,text
+) rename to receive_stock_unfiltered;
+revoke all on function public.receive_stock_unfiltered(
+  uuid,uuid,text,date,integer,numeric,uuid,text
+) from public, anon, authenticated;
+
+create or replace function public.receive_stock(
+  p_branch uuid,
+  p_drug uuid,
+  p_batch text,
+  p_expiry date,
+  p_qty integer,
+  p_cost numeric default null,
+  p_supplier uuid default null,
+  p_note text default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  me public.profiles;
+begin
+  me := public.assert_staff_permission('receiving');
+  return public.receive_stock_unfiltered(
+    p_branch,p_drug,p_batch,p_expiry,p_qty,
+    case when me.role = 'admin' then p_cost else null end,
+    p_supplier,p_note
+  );
+end
+$function$;
+revoke all on function public.receive_stock(uuid,uuid,text,date,integer,numeric,uuid,text) from public, anon;
+grant execute on function public.receive_stock(uuid,uuid,text,date,integer,numeric,uuid,text) to authenticated;
+
+alter function public.receive_stock_invoice(jsonb) rename to receive_stock_invoice_unfiltered;
+revoke all on function public.receive_stock_invoice_unfiltered(jsonb) from public, anon, authenticated;
+
+create or replace function public.receive_stock_invoice(p_receipt jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  me public.profiles;
+  safe_receipt jsonb;
+  safe_items jsonb;
+begin
+  me := public.assert_staff_permission('receiving');
+
+  if me.role = 'admin' then
+    return public.receive_stock_invoice_unfiltered(p_receipt);
+  end if;
+
+  select coalesce(
+    jsonb_agg(value - 'unit_cost' - 'line_total' order by ord),
+    '[]'::jsonb
+  )
+  into safe_items
+  from jsonb_array_elements(coalesce(p_receipt->'items','[]'::jsonb))
+    with ordinality as rows(value,ord);
+
+  safe_receipt := jsonb_set(
+    coalesce(p_receipt,'{}'::jsonb) - 'total_cost',
+    '{items}',
+    safe_items,
+    true
+  );
+
+  return public.receive_stock_invoice_unfiltered(safe_receipt);
+end
+$function$;
+revoke all on function public.receive_stock_invoice(jsonb) from public, anon;
+grant execute on function public.receive_stock_invoice(jsonb) to authenticated;
+
+-- Remove direct access to acquisition-cost columns. Read-only staff history
+-- remains available through the safe columns below; administrators use an RPC.
+revoke select on public.stock_receipts from authenticated;
+grant select (
+  id,grn_no,branch_id,supplier_id,supplier_name,invoice_no,supply_date,
+  received_date,note,created_by,created_at
+) on public.stock_receipts to authenticated;
+
+revoke select on public.stock_receipt_items from authenticated;
+grant select (
+  id,receipt_id,drug_id,batch_id,batch_number,expiry_date,quantity
+) on public.stock_receipt_items to authenticated;
+
+create or replace function public.admin_stock_receipt_history(
+  p_field text default 'received_date',
+  p_from date default null,
+  p_to date default null,
+  p_supplier uuid default null,
+  p_invoice text default null
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  me public.profiles;
+  result jsonb;
+begin
+  me := public.assert_staff_permission('wholesale');
+
+  if p_field not in ('received_date','supply_date') then
+    raise exception 'Invalid stock receipt date field';
+  end if;
+
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'id',r.id,'grn_no',r.grn_no,'branch_id',r.branch_id,
+        'supplier_id',r.supplier_id,'supplier_name',r.supplier_name,
+        'invoice_no',r.invoice_no,'supply_date',r.supply_date,
+        'received_date',r.received_date,'note',r.note,
+        'total_cost',r.total_cost,'created_by',r.created_by,'created_at',r.created_at,
+        'stock_receipt_items',coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'id',i.id,'quantity',i.quantity,'unit_cost',i.unit_cost,
+            'line_total',i.line_total,'batch_number',i.batch_number,
+            'expiry_date',i.expiry_date,'drugs',jsonb_build_object('name',d.name)
+          ) order by i.id)
+          from public.stock_receipt_items i
+          join public.drugs d on d.id=i.drug_id
+          where i.receipt_id=r.id
+        ),'[]'::jsonb)
+      )
+      order by case when p_field='received_date' then r.received_date else r.supply_date end desc,
+               r.created_at desc
+    ),
+    '[]'::jsonb
+  )
+  into result
+  from public.stock_receipts r
+  where (p_from is null or (case when p_field='received_date' then r.received_date else r.supply_date end)>=p_from)
+    and (p_to is null or (case when p_field='received_date' then r.received_date else r.supply_date end)<=p_to)
+    and (p_supplier is null or r.supplier_id=p_supplier)
+    and (nullif(trim(p_invoice),'') is null or r.invoice_no ilike '%'||replace(replace(trim(p_invoice),'%',''), '_','')||'%');
+
+  return result;
+end
+$function$;
+revoke all on function public.admin_stock_receipt_history(text,date,date,uuid,text) from public, anon, authenticated;
+grant execute on function public.admin_stock_receipt_history(text,date,date,uuid,text) to authenticated;
