@@ -25,7 +25,7 @@ export default function Inventory() {
   const { profile } = useAuth();
   const toast = useToast();
   const online = useOnline();
-  const write = can(profile?.role, 'inventory_write');
+  const write = can(profile?.role, 'inventory_write', profile?.permission_keys);
   const drugs = useLiveQuery(() => db.drugs.toArray(), []);
   const batches = useLiveQuery(() => db.batches.toArray(), []);
   const [q, setQ] = useState('');
