@@ -24,6 +24,12 @@ describe('delegated staff workspaces', () => {
     expect(can('inventory_officer', 'inventory', [])).toBe(false);
   });
 
+  it('allows backdated sales only when the separate backdate duty is assigned', () => {
+    expect(can('cashier', 'sales_backdate', ['sales_backdate'])).toBe(true);
+    expect(can('cashier', 'sales_backdate', [])).toBe(false);
+    expect(can('inventory_officer', 'sales_backdate', ['inventory_write'])).toBe(false);
+  });
+
   it('allows shift management only when that independent duty is assigned', () => {
     expect(can('cashier', 'shifts_manage', ['shifts_manage'])).toBe(true);
     expect(can('cashier', 'shifts_manage', ['shifts'])).toBe(false);
