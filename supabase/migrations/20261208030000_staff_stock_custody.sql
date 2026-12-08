@@ -955,6 +955,45 @@ grant execute on function public.request_staff_stock_return(jsonb,text) to authe
 grant execute on function public.resolve_staff_stock_return(uuid,boolean,text) to authenticated;
 
 
+create or replace function public.staff_stock_my_balances()
+returns table(
+  batch_id uuid,drug_id uuid,branch_id uuid,batch_number text,expiry_date date,
+  quantity_held integer,pending_return integer,sellable_quantity integer
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare me public.profiles;
+begin
+  me := public.assert_staff_permission('stock_custody');
+  return query
+  with balances as (
+    select m.batch_id,m.drug_id,m.branch_id,sum(m.quantity_delta)::integer as qty
+    from public.staff_stock_movements m
+    where m.staff_id=me.id
+    group by m.batch_id,m.drug_id,m.branch_id
+    having sum(m.quantity_delta)>0
+  ), pending_returns as (
+    select h.staff_id,i.batch_id,sum(i.quantity)::integer as qty
+    from public.staff_stock_returns h
+    join public.staff_stock_return_items i on i.return_id=h.id
+    where h.staff_id=me.id and h.status='pending'
+    group by h.staff_id,i.batch_id
+  )
+  select x.batch_id,x.drug_id,x.branch_id,b.batch_number,b.expiry_date,
+    x.qty,coalesce(r.qty,0),greatest(0,x.qty-coalesce(r.qty,0))
+  from balances x
+  join public.drug_batches b on b.id=x.batch_id
+  left join pending_returns r on r.batch_id=x.batch_id
+  order by b.expiry_date,b.batch_number;
+end
+$function$;
+
+revoke all on function public.staff_stock_my_balances() from public,anon;
+grant execute on function public.staff_stock_my_balances() to authenticated;
+
 -- Revoke/scope custody functions on the database API, not only in the application.
 revoke all on function public.staff_stock_total_held(uuid) from public,anon,authenticated;
 revoke all on function public.staff_stock_my_sellable(uuid,uuid) from public,anon,authenticated;
@@ -982,6 +1021,9 @@ begin
     raise exception 'Wrong branch' using errcode='42501';
   end if;
   if v_s.status='voided' then raise exception 'Sale already voided'; end if;
+  if exists(select 1 from public.sale_returns where sale_id=p_sale) then
+    raise exception 'This sale already has a processed return. Reconcile the return instead of voiding the full sale';
+  end if;
 
   for i in select * from public.sale_items where sale_id=p_sale and batch_id is not null order by id loop
     update public.drug_batches
