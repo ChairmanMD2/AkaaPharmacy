@@ -106,7 +106,7 @@ drop policy if exists staff_stock_issues_read on public.staff_stock_issues;
 create policy staff_stock_issues_read on public.staff_stock_issues
 for select to authenticated
 using (
-  (staff_id = (select auth.uid()) and (select 'stock_custody' = any(public.my_staff_permissions())))
+  (staff_id = (select auth.uid()) and (select public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]))
   or (
     (select public.can_see_branch(branch_id))
     and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
@@ -121,7 +121,7 @@ using (
     select 1 from public.staff_stock_issues i
     where i.id = staff_stock_issue_items.issue_id
       and (
-        (i.staff_id = (select auth.uid()) and (select 'stock_custody' = any(public.my_staff_permissions())))
+        (i.staff_id = (select auth.uid()) and (select public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]))
         or (
           (select public.can_see_branch(i.branch_id))
           and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
@@ -149,7 +149,7 @@ using (
     select 1 from public.staff_stock_returns r
     where r.id = staff_stock_return_items.return_id
       and (
-        (r.staff_id = (select auth.uid()) and (select 'stock_custody' = any(public.my_staff_permissions())))
+        (r.staff_id = (select auth.uid()) and (select public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]))
         or (
           (select public.can_see_branch(r.branch_id))
           and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
@@ -241,6 +241,7 @@ begin
   end if;
   if not (
     'stock_custody' = any(public.my_staff_permissions())
+    or 'stock_custody_manage' = any(public.my_staff_permissions())
     or 'inventory' = any(public.my_staff_permissions())
     or 'pos' = any(public.my_staff_permissions())
   ) then
@@ -384,7 +385,10 @@ declare
   x record;
   b public.drug_batches;
 begin
-  me := public.assert_staff_permission('stock_custody');
+  me := public.assert_role('admin','pharmacist','cashier','inventory_officer');
+  if not (public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]) then
+    raise exception 'You do not have the stock custody duty' using errcode='42501';
+  end if;
   select * into h from public.staff_stock_issues where id=p_issue for update;
   if not found then raise exception 'Stock issue not found'; end if;
   if h.staff_id is distinct from me.id then raise exception 'Only the named recipient can accept this issue' using errcode='42501'; end if;
@@ -418,7 +422,10 @@ set search_path = ''
 as $function$
 declare me public.profiles; h public.staff_stock_issues;
 begin
-  me := public.assert_staff_permission('stock_custody');
+  me := public.assert_role('admin','pharmacist','cashier','inventory_officer');
+  if not (public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]) then
+    raise exception 'You do not have the stock custody duty' using errcode='42501';
+  end if;
   if nullif(trim(p_reason),'') is null then raise exception 'Give a reason for rejecting this stock issue'; end if;
   select * into h from public.staff_stock_issues where id=p_issue for update;
   if not found or h.staff_id is distinct from me.id then
@@ -466,7 +473,10 @@ declare
   b public.drug_batches;
   available integer;
 begin
-  me := public.assert_staff_permission('stock_custody');
+  me := public.assert_role('admin','pharmacist','cashier','inventory_officer');
+  if not (public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]) then
+    raise exception 'You do not have the stock custody duty' using errcode='42501';
+  end if;
   if me.branch_id is null then raise exception 'Your account has no branch assigned'; end if;
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items)<1
     or jsonb_array_length(p_items)>100 then raise exception 'Choose between 1 and 100 batch lines'; end if;
@@ -981,7 +991,10 @@ set search_path = ''
 as $function$
 declare me public.profiles;
 begin
-  me := public.assert_staff_permission('stock_custody');
+  me := public.assert_role('admin','pharmacist','cashier','inventory_officer');
+  if not (public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]) then
+    raise exception 'You do not have the stock custody duty' using errcode='42501';
+  end if;
   return query
   with balances as (
     select m.batch_id,m.drug_id,m.branch_id,sum(m.quantity_delta)::integer as qty
