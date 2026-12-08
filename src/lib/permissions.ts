@@ -37,11 +37,34 @@ const MAP: Record<Feature, Role[]> = {
   store_issuing_voucher: ['admin', 'pharmacist', 'inventory_officer'],
 };
 
+const REPORT_DUTIES = [
+  'reports', 'sales_reports_all', 'sales_reports_own', 'sales_reports_shift',
+  'inventory_reports', 'stock_movement_report', 'low_stock', 'expired_view',
+  'users_performance', 'profit_report',
+];
+
+const INVENTORY_DUTIES = [
+  'inventory', 'inventory_write', 'receiving', 'inventory_reports', 'low_stock',
+  'expired_view', 'expired_remove', 'stock_movement_basic', 'stock_movement_full',
+  'stock_movement_report', 'stock_custody', 'stock_custody_manage', 'store_issuing_voucher',
+];
+
 /**
  * When a server permission set is present, it is authoritative for that account.
- * Older cached profiles keep the existing role defaults until they refresh from Supabase.
+ * The inventory and reports menu items are parent workspaces: a delegated staff
+ * member may see the workspace when they have any relevant child duty, while
+ * the individual tabs and actions are filtered by their own permission keys.
  */
-export const can = (role: Role | undefined, feature: Feature, permissionKeys?: string[]) =>
-  !!role && (role === 'admin' || (permissionKeys ? (permissionKeys.includes(feature) || (feature === 'stock_custody' && permissionKeys.includes('stock_custody_manage'))) : MAP[feature].includes(role)));
+export const can = (role: Role | undefined, feature: Feature, permissionKeys?: string[]) => {
+  if (!role) return false;
+  if (role === 'admin') return true;
+  if (!permissionKeys) return MAP[feature].includes(role);
+  if (permissionKeys.includes(feature)) return true;
+  if (feature === 'stock_custody' && permissionKeys.includes('stock_custody_manage')) return true;
+  if (feature === 'reports') return REPORT_DUTIES.some((key) => permissionKeys.includes(key));
+  if (feature === 'inventory') return INVENTORY_DUTIES.some((key) => permissionKeys.includes(key));
+  if (feature === 'sales' && permissionKeys.some((key) => ['sales_reports_all', 'sales_reports_own', 'sales_reports_shift'].includes(key))) return true;
+  return false;
+};
 
 export const isCourier = (role?: Role) => role === 'rider' || role === 'courier';
