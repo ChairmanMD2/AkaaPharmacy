@@ -10,7 +10,7 @@ import { availableToStaff, availableToStaffForDrug } from '../lib/custody';
 import { daysUntil, money, num, todayISO } from '../lib/format';
 import type { Drug, PayMethod, PendingSale } from '../lib/types';
 import { PAY_LABEL } from '../lib/types';
-import { Badge, Button, Card, Empty, Input, Modal, Select, SearchInput, Spinner } from '../components/ui';
+import { Badge, Button, Card, Empty, Field, Input, Modal, Select, SearchInput, Spinner } from '../components/ui';
 import { useToast } from '../components/toast';
 import { ReceiptModal } from '../components/Receipt';
 import { useDebounced, useOnline } from '../lib/hooks';
@@ -57,6 +57,7 @@ export default function POS() {
   const [svcOpen, setSvcOpen] = useState(false);
   const [printNo, setPrintNo] = useState<string | null>(null);
   const [receiptRef, setReceiptRef] = useState('');
+  const [backdateValue, setBackdateValue] = useState('');
   const [customer, setCustomer] = useState('');
   const [creditMode,setCreditMode]=useState(false);
   const [creditQuery,setCreditQuery]=useState('');
@@ -77,6 +78,7 @@ export default function POS() {
   const canEditPrice = can(profile?.role, 'pos_price_override', profile?.permission_keys);
   const canRecordCredit = can(profile?.role, 'credit_accounts', profile?.permission_keys) && !!profile?.branch_id;
   const canManageServices = can(profile?.role, 'services_manage', profile?.permission_keys);
+  const canBackdate = can(profile?.role, 'sales_backdate', profile?.permission_keys);
   const online = useOnline();
   const settings = useLiveQuery(async () => (await db.meta.get('settings'))?.value ?? {}, [], {} as Record<string, any>);
   const paystackOn = settings.paystack_enabled === true || settings.paystack_enabled === 'true';
@@ -242,6 +244,14 @@ export default function POS() {
   const dropHeld = async (id: string) => { await putHeld((await getHeld()).filter((x) => x.id !== id)); };
 
   const validate = (): string | null => {
+    if (backdateValue) {
+      if (!canBackdate) return 'Your account does not have the backdated-sales duty.';
+      if (!online) return 'Backdated transactions require a live connection. Complete this sale online so the date and permission are checked by the server.';
+      const selectedAt = new Date(backdateValue).getTime();
+      if (!Number.isFinite(selectedAt)) return 'Choose a valid transaction date and time.';
+      if (selectedAt > Date.now()) return 'A transaction cannot be dated in the future.';
+      if (selectedAt >= Date.now() - 60_000) return 'Choose a genuinely earlier date and time, or clear this field to use the current time.';
+    }
     if (!hasLines) return 'Add at least one item or service.';
     if (!custodyReady) return 'Staff stock balances have not synced on this device yet. Connect to the internet and sync before making a sale.';
     if (discProblem) return discProblem;
@@ -267,6 +277,9 @@ export default function POS() {
     if (v) { toast(v, 'error'); return; }
     setSaving(true);
     try {
+      const recordedAt = new Date().toISOString();
+      const transactionAt = backdateValue ? new Date(backdateValue).toISOString() : recordedAt;
+      const backdateRequested = !!backdateValue;
       let payments: PendingSale['payments'] = pays.filter((p) => Number(p.amount) > 0).map((p) => ({ method: p.method, amount: Number(p.amount), reference: p.reference.trim() || undefined }));
       if (autoFill) payments = [{ method: 'cash', amount: total }];
       if (receiptRef.trim() && (await db.pending_sales.toArray()).some((x) => x.receipt_ref?.toLowerCase() === receiptRef.trim().toLowerCase())) throw new Error('That receipt number has already been used on this device. Check the number and try again.');
@@ -290,16 +303,16 @@ export default function POS() {
           setDone(localCreditSale);
           setCreditCustomer({...creditCustomer!,balance:Number(creditCustomer!.balance)+requestedCredit});
           if(invoiceCtx?.wishIds.length){const r=await runOrQueue('wish.fulfil',{ids:invoiceCtx.wishIds},'Wish list: mark '+invoiceCtx.wishIds.length+' request(s) fulfilled (invoice '+invoiceCtx.no+')');if(r.error)toast('Sale saved, but the wish list could not be updated: '+r.error,'error');}
-          setInvoiceCtx(null);setCart([]);setSvcs([]);setInvDisc(noDisc());setCustomer('');setReceiptRef('');setPays([{method:'cash',amount:'',reference:''}]);setQ('');
+          setInvoiceCtx(null);setCart([]);setSvcs([]);setInvDisc(noDisc());setCustomer('');setReceiptRef('');setBackdateValue('');setPays([{method:'cash',amount:'',reference:''}]);setQ('');
           setCreditMode(false);setCreditQuery('');setCreditMatches([]);setCreditDueDate(new Date(Date.now()+30*86400000).toISOString().slice(0,10));
           toast('Credit sale saved on this device. It will be checked against live stock and the credit limit when the connection returns.','ok');
           return;
         }
         const saleId=uid();
-        const soldAt=new Date().toISOString();
+        const soldAt=transactionAt;
         const payload={
           id:saleId,local_ref:saleId,branch_id:profile!.branch_id,customer_id:creditCustomer!.customer_id,
-          sold_at:soldAt,cashier_name:profile!.full_name||'Staff',cashier_id:profile!.id,
+          sold_at:soldAt,backdate_requested:backdateRequested,cashier_name:profile!.full_name||'Staff',cashier_id:profile!.id,
           receipt_ref:receiptRef.trim()||undefined,customer_name:creditCustomer!.full_name,
           notes:invoiceCtx?`Invoice ${invoiceCtx.no}`:undefined,due_date:creditDueDate,
           items:cart.map(l=>({drug_id:l.drug.id,name:l.drug.name,quantity:l.qty,unit_price:l.price,discount:discAmt(l.qty*l.price,l.d)})),
@@ -308,7 +321,7 @@ export default function POS() {
         };
         const {data,error}=await supabase.rpc('process_credit_sale',{p_sale:payload});
         if(error)throw error;
-        const sale:PendingSale={id:saleId,local_ref:saleId,branch_id:profile!.branch_id!,sold_at:soldAt,created_at:soldAt,
+        const sale:PendingSale={id:saleId,local_ref:saleId,branch_id:profile!.branch_id!,sold_at:soldAt,created_at:recordedAt,backdate_requested:backdateRequested,
           cashier_name:profile!.full_name||'Staff',cashier_id:profile!.id,receipt_ref:payload.receipt_ref,
           customer_name:creditCustomer!.full_name,notes:payload.notes,items:payload.items,services:payload.services,
           line_discount:T.lineDisc,discount:T.invDisc,subtotal,total,payments,alloc:[],status:'synced',attempts:0,
@@ -326,6 +339,8 @@ export default function POS() {
         cashier_id: profile!.id,
         receipt_ref: receiptRef.trim() || undefined,
         customer_name: customer.trim() || undefined,
+        sold_at: transactionAt,
+        backdate_requested: backdateRequested,
         notes: invoiceCtx ? `Invoice ${invoiceCtx.no}` : undefined,
         items: cart.map((l) => ({ drug_id: l.drug.id, name: l.drug.name, quantity: l.qty, unit_price: l.price, discount: discAmt(l.qty * l.price, l.d) })),
         services: svcs.map((v) => ({ service_id: v.service_id, description: v.description, quantity: v.qty, unit_price: v.price, discount: discAmt(v.qty * v.price, v.d) })),
@@ -338,7 +353,7 @@ export default function POS() {
         if (r.error) toast(`Sale saved, but the wish list could not be updated: ${r.error}`, 'error');
       }
       setInvoiceCtx(null);
-      setCart([]); setSvcs([]); setInvDisc(noDisc()); setCustomer(''); setReceiptRef(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setQ('');
+      setCart([]); setSvcs([]); setInvDisc(noDisc()); setCustomer(''); setReceiptRef(''); setBackdateValue(''); setPays([{ method: 'cash', amount: '', reference: '' }]); setQ('');
       setCreditMode(false);setCreditQuery('');setCreditCustomer(null);setCreditMatches([]);
       syncAll(profile!.branch_id); // background upload
     } catch (e: any) {
@@ -460,6 +475,7 @@ export default function POS() {
         </div>
 
         <div className="space-y-3 border-t border-line p-4">
+          {canBackdate && <Field label="Backdated transaction date & time" hint="Leave blank to use the current time. Historical dates are available only while online and are recorded in the audit trail."><Input type="datetime-local" value={backdateValue} onChange={(e) => setBackdateValue(e.target.value)} /></Field>}
           {needRef && <label className="block text-sm"><span className="mb-1 block font-medium">Legacy receipt book reference</span>
             <Input aria-label="Legacy receipt book reference" data-scan-ignore placeholder="Optional historical paper reference" value={receiptRef} maxLength={60} onChange={(e) => setReceiptRef(e.target.value)} />
           </label>}
