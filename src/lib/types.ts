@@ -76,6 +76,8 @@ export interface PendingSale {
   attempts: number;
   receipt_no?: string;
   needs_review?: boolean;
+  /** Set only when a staff member deliberately selected a historical transaction date/time. */
+  backdate_requested?: boolean;
   /** Credit sales are queued locally with the pre-authorised account and validated again by the server on sync. */
   credit_sale?: boolean;
   credit_account_id?: string;
