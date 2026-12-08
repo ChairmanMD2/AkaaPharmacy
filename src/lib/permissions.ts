@@ -4,7 +4,7 @@ export type Feature =
   | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders' | 'history'
   | 'credit_accounts' | 'deliveries' | 'tracking' | 'wishlist' | 'shifts' | 'expenses' | 'expenses_review'
   | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage'
-  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher' | 'shifts_manage' | 'sales_backdate' | 'customers_manage';
+  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher' | 'shifts_manage' | 'sales_backdate' | 'customers_manage' | 'consumption_rates';
 
 const MAP: Record<Feature, Role[]> = {
   dashboard: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
@@ -34,6 +34,7 @@ const MAP: Record<Feature, Role[]> = {
   services_manage: ['admin', 'pharmacist'],
   sales_backdate: ['admin'],
   customers_manage: ['admin'],
+  consumption_rates: ['admin'],
   history: ['admin'],
   stock_custody: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
   stock_custody_manage: ['admin', 'pharmacist', 'inventory_officer'],
@@ -49,7 +50,7 @@ const REPORT_DUTIES = [
 const INVENTORY_DUTIES = [
   'inventory', 'inventory_write', 'receiving', 'inventory_reports', 'low_stock',
   'expired_view', 'expired_remove', 'stock_movement_basic', 'stock_movement_full',
-  'stock_movement_report', 'items_edit_restricted', 'stock_custody', 'stock_custody_manage', 'store_issuing_voucher',
+  'stock_movement_report', 'items_edit_restricted', 'consumption_rates', 'stock_custody', 'stock_custody_manage', 'store_issuing_voucher',
 ];
 
 /**
