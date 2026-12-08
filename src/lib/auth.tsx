@@ -35,7 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadProfile = useCallback(async (s: Session | null) => {
     if (!s) { setProfile(null); return; }
-    const { data, error } = await supabase.from('profiles').select('id,full_name,email,phone,role,branch_id,is_active').eq('id', s.user.id).maybeSingle();
+    const { data, error } = await supabase.from('profiles').select('id,full_name,email,phone,role,job_role_id,branch_id,is_active').eq('id', s.user.id).maybeSingle();
     if (data) {
       // Permission rows are loaded from a server-side function; the cached role remains the fallback
       // while older previews or offline sessions do not yet have the RBAC migration.
