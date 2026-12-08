@@ -6,6 +6,7 @@ export interface Profile {
   email?: string | null;
   phone: string | null;
   role: Role;
+  job_role_id?: string | null;
   branch_id: string | null;
   is_active: boolean;
   /** Effective staff duties loaded from the server; undefined falls back to legacy role defaults. */
