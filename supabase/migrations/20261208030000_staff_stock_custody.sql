@@ -106,7 +106,7 @@ drop policy if exists staff_stock_issues_read on public.staff_stock_issues;
 create policy staff_stock_issues_read on public.staff_stock_issues
 for select to authenticated
 using (
-  staff_id = (select auth.uid())
+  (staff_id = (select auth.uid()) and (select 'stock_custody' = any(public.my_staff_permissions())))
   or (
     (select public.can_see_branch(branch_id))
     and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
@@ -121,7 +121,7 @@ using (
     select 1 from public.staff_stock_issues i
     where i.id = staff_stock_issue_items.issue_id
       and (
-        i.staff_id = (select auth.uid())
+        (i.staff_id = (select auth.uid()) and (select 'stock_custody' = any(public.my_staff_permissions())))
         or (
           (select public.can_see_branch(i.branch_id))
           and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
@@ -149,7 +149,7 @@ using (
     select 1 from public.staff_stock_returns r
     where r.id = staff_stock_return_items.return_id
       and (
-        r.staff_id = (select auth.uid())
+        (r.staff_id = (select auth.uid()) and (select 'stock_custody' = any(public.my_staff_permissions())))
         or (
           (select public.can_see_branch(r.branch_id))
           and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
@@ -381,7 +381,7 @@ declare
   h public.staff_stock_issues;
   x record;
 begin
-  me := public.assert_role('admin','pharmacist','cashier','inventory_officer');
+  me := public.assert_staff_permission('stock_custody');
   select * into h from public.staff_stock_issues where id=p_issue for update;
   if not found then raise exception 'Stock issue not found'; end if;
   if h.staff_id is distinct from me.id then raise exception 'Only the named recipient can accept this issue' using errcode='42501'; end if;
@@ -954,3 +954,177 @@ grant execute on function public.cancel_staff_stock_issue(uuid,text) to authenti
 grant execute on function public.request_staff_stock_return(jsonb,text) to authenticated;
 grant execute on function public.resolve_staff_stock_return(uuid,boolean,text) to authenticated;
 
+
+-- Revoke/scope custody functions on the database API, not only in the application.
+revoke all on function public.staff_stock_total_held(uuid) from public,anon,authenticated;
+revoke all on function public.staff_stock_my_sellable(uuid,uuid) from public,anon,authenticated;
+
+-- A void restores the custody units to the same staff member that sold them.
+create or replace function public.void_sale(p_sale uuid, p_reason text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  v_me public.profiles;
+  v_s public.sales;
+  i record;
+  custody_sold integer;
+  custody_reversed integer;
+  custody_restore integer;
+begin
+  v_me := public.assert_staff_permission('void');
+  if coalesce(trim(p_reason),'') = '' then raise exception 'A reason is required'; end if;
+  select * into v_s from public.sales where id=p_sale for update;
+  if not found then raise exception 'Sale not found'; end if;
+  if v_me.role <> 'admin' and v_s.branch_id is distinct from v_me.branch_id then
+    raise exception 'Wrong branch' using errcode='42501';
+  end if;
+  if v_s.status='voided' then raise exception 'Sale already voided'; end if;
+
+  for i in select * from public.sale_items where sale_id=p_sale and batch_id is not null order by id loop
+    update public.drug_batches
+      set quantity_remaining=quantity_remaining+i.quantity
+      where id=i.batch_id;
+
+    insert into public.stock_movements(drug_id,batch_id,branch_id,movement_type,quantity,ref_type,ref_id,note)
+      values(i.drug_id,i.batch_id,v_s.branch_id,'sale_void',i.quantity,'sale',p_sale,p_reason);
+
+    select coalesce(-sum(m.quantity_delta),0)::integer
+      into custody_sold
+    from public.staff_stock_movements m
+    where m.sale_id=p_sale and m.batch_id=i.batch_id and m.movement_type='sale';
+
+    select coalesce(sum(m.quantity_delta),0)::integer
+      into custody_reversed
+    from public.staff_stock_movements m
+    where m.sale_id=p_sale and m.batch_id=i.batch_id
+      and m.movement_type='return' and m.quantity_delta>0;
+
+    custody_restore := least(i.quantity,greatest(0,custody_sold-custody_reversed));
+    if custody_restore>0 then
+      insert into public.staff_stock_movements(
+        branch_id,staff_id,batch_id,drug_id,movement_type,quantity_delta,sale_id,note,actor_id
+      ) values(
+        v_s.branch_id,v_s.cashier_id,i.batch_id,i.drug_id,'return',custody_restore,p_sale,
+        'Voided POS sale: restored original staff-held stock',v_me.id
+      );
+    end if;
+  end loop;
+
+  update public.sales set status='voided',voided_by=v_me.id,voided_at=now(),void_reason=p_reason
+  where id=p_sale;
+end
+$function$;
+
+-- Customer returns restore custody-sourced units to the original selling staff member;
+-- the rest of each returned quantity becomes unassigned central stock.
+create or replace function public.process_return(
+  p_sale uuid,
+  p_items jsonb,
+  p_reason text,
+  p_method text,
+  p_reference text default null,
+  p_restock boolean default true
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  me public.profiles;
+  s public.sales;
+  it jsonb;
+  si public.sale_items;
+  b public.drug_batches;
+  q integer;
+  already integer;
+  ratio numeric;
+  line numeric(12,2);
+  total numeric(12,2):=0;
+  rid uuid:=gen_random_uuid();
+  rn text;
+  did_restock boolean;
+  custody_sold integer;
+  custody_returned integer;
+  custody_restore integer;
+begin
+  me:=public.assert_staff_permission('void');
+  select * into s from public.sales where id=p_sale for update;
+  if not found then raise exception 'Sale not found'; end if;
+  if me.role<>'admin' and s.branch_id is distinct from me.branch_id then
+    raise exception 'Wrong branch' using errcode='42501';
+  end if;
+  if s.status<>'completed' then raise exception 'Only completed sales can have items returned (this one is %)',s.status; end if;
+  if coalesce(trim(p_reason),'')='' then raise exception 'A reason is required'; end if;
+  if p_method not in ('cash','transfer','pos_terminal','store_credit','other') then raise exception 'Invalid refund method'; end if;
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items)=0 then
+    raise exception 'Choose at least one item to return';
+  end if;
+
+  ratio:=case when s.subtotal-s.line_discount>0 then s.total/(s.subtotal-s.line_discount) else 1 end;
+  insert into public.sale_returns(id,sale_id,branch_id,reason,refund_method,refund_reference,created_by)
+    values(rid,p_sale,s.branch_id,trim(p_reason),p_method,nullif(trim(p_reference),''),me.id)
+    returning return_no into rn;
+
+  for it in select * from jsonb_array_elements(p_items) loop
+    select * into si from public.sale_items
+      where id=(it->>'sale_item_id')::uuid and sale_id=p_sale for update;
+    if not found then raise exception 'An item does not belong to this sale'; end if;
+    q:=(it->>'quantity')::integer;
+    if q is null or q<1 then raise exception 'Invalid return quantity'; end if;
+    select coalesce(sum(quantity),0) into already
+      from public.sale_return_items where sale_item_id=si.id;
+    if q+already>si.quantity then
+      raise exception 'Cannot return % (only % of % left to return)',q,si.quantity-already,si.quantity;
+    end if;
+    line:=round(si.line_total/si.quantity*q*ratio,2);
+    did_restock:=false;
+
+    if p_restock and si.batch_id is not null then
+      select * into b from public.drug_batches where id=si.batch_id for update;
+      if found and b.expiry_date>=current_date then
+        update public.drug_batches set quantity_remaining=quantity_remaining+q where id=b.id;
+        insert into public.stock_movements(drug_id,batch_id,branch_id,movement_type,quantity,ref_type,ref_id,note)
+          values(si.drug_id,b.id,s.branch_id,'return',q,'return',rid,'Customer return '||rn);
+
+        select coalesce(-sum(m.quantity_delta),0)::integer
+          into custody_sold
+        from public.staff_stock_movements m
+        where m.sale_id=p_sale and m.batch_id=si.batch_id and m.movement_type='sale';
+
+        select coalesce(sum(m.quantity_delta),0)::integer
+          into custody_returned
+        from public.staff_stock_movements m
+        where m.sale_id=p_sale and m.batch_id=si.batch_id
+          and m.movement_type='return' and m.quantity_delta>0;
+
+        custody_restore:=least(q,greatest(0,custody_sold-custody_returned));
+        if custody_restore>0 then
+          insert into public.staff_stock_movements(
+            branch_id,staff_id,batch_id,drug_id,movement_type,quantity_delta,sale_id,note,actor_id
+          ) values(
+            s.branch_id,s.cashier_id,si.batch_id,si.drug_id,'return',custody_restore,p_sale,
+            'Customer return '||rn||': restored to original staff custody',me.id
+          );
+        end if;
+        did_restock:=true;
+      end if;
+    end if;
+
+    insert into public.sale_return_items(return_id,sale_item_id,drug_id,batch_id,quantity,unit_price,refund_amount,restocked)
+      values(rid,si.id,si.drug_id,si.batch_id,q,si.unit_price,line,did_restock);
+    total:=total+line;
+  end loop;
+
+  update public.sale_returns set refund_amount=total where id=rid;
+  return jsonb_build_object('id',rid,'return_no',rn,'refund_amount',total);
+end
+$function$;
+
+comment on function public.void_sale(uuid,text) is
+  'Voids sale and restores stock to original staff custody where the sale consumed staff-held items; other units return to central stock.';
+comment on function public.process_return(uuid,jsonb,text,text,text,boolean) is
+  'Customer returns restock the same batch and restore custody-sourced quantities to the original selling staff member.';
