@@ -3,7 +3,8 @@ import type { Role } from './types';
 export type Feature =
   | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders' | 'history'
   | 'credit_accounts' | 'deliveries' | 'tracking' | 'wishlist' | 'shifts' | 'expenses' | 'expenses_review'
-  | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage';
+  | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage'
+  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher';
 
 const MAP: Record<Feature, Role[]> = {
   dashboard: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
@@ -31,6 +32,9 @@ const MAP: Record<Feature, Role[]> = {
   pos_price_override: ['admin', 'pharmacist'],
   services_manage: ['admin', 'pharmacist'],
   history: ['admin'],
+  stock_custody: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
+  stock_custody_manage: ['admin', 'pharmacist', 'inventory_officer'],
+  store_issuing_voucher: ['admin', 'pharmacist', 'inventory_officer'],
 };
 
 /**
