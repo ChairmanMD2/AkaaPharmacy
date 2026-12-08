@@ -1,7 +1,7 @@
 {
   "name": "AKAA PHARMACY Courier",
   "short_name": "AKAA Courier",
-  "description": "Delivery app for AKAA PHARMACY riders: assigned jobs, live location and customer sign-off.",
+  "description": "Courier and rider delivery workspace for AKAA PHARMACY.",
   "id": "/courier",
   "start_url": "/courier",
   "scope": "/courier",
