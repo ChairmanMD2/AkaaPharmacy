@@ -67,7 +67,7 @@ begin
     order_id, branch_id, method, amount, status, reference, note,
     created_by, verified_by, verified_at, client_id
   ) values (
-    p_order, o.branch_id, 'paystack'::text,
+    p_order, o.branch_id, p_method,
     p_amount, v_status, v_ref, v_note, me.id,
     case when v_status = 'verified' and p_method <> 'paystack' then me.id end,
     case when v_status = 'verified' then now() end, p_client_id
