@@ -70,7 +70,6 @@ export function allocateFEFOWithCustody(
   quantity: number,
 ): CustodyAllocation[] {
   const today = new Date().toISOString().slice(0, 10);
-  const working = snapshots.map((row) => ({ ...row }));
   const ordered = batches
     .filter((batch) => batch.drug_id === drugId && batch.expiry_date >= today)
     .sort((a, b) => a.expiry_date.localeCompare(b.expiry_date) || a.id.localeCompare(b.id));
@@ -79,8 +78,8 @@ export function allocateFEFOWithCustody(
 
   for (const batch of ordered) {
     if (needed <= 0) break;
-    const snapshot = custodyForBatch(working, batch.id);
-    const freeForStaff = availableToStaff(batch, working);
+    const snapshot = custodyForBatch(snapshots, batch.id);
+    const freeForStaff = availableToStaff(batch, snapshots);
     if (freeForStaff <= 0) continue;
     const take = Math.min(needed, freeForStaff);
     const custodyTake = Math.min(take, Math.max(0, snapshot.my_held));
