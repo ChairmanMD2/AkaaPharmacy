@@ -155,8 +155,8 @@ export default function StaffStock() {
       const { error } = await supabase.rpc('accept_staff_stock_issue', { p_issue: id });
       if (error) throw error;
       toast('Stock accepted into your staff-held balance.', 'ok');
+      await syncAll(profile?.branch_id ?? null);
       await load();
-      void syncAll(profile?.branch_id ?? null);
     } catch (error) { toast(errMsg(error), 'error'); }
     finally { setBusy(false); }
   };
@@ -177,8 +177,8 @@ export default function StaffStock() {
       setReturnQuantities({});
       setReturnNote('');
       toast('Return request submitted. Those units are no longer available for sale while the store checks them.', 'ok');
+      await syncAll(profile?.branch_id ?? null);
       await load();
-      void syncAll(profile?.branch_id ?? null);
     } catch (error) { toast(errMsg(error), 'error'); }
     finally { setBusy(false); }
   };
@@ -214,7 +214,7 @@ export default function StaffStock() {
       if (error) throw error;
       toast('Issue rejected and central stock released.', 'ok');
       setResolution(null); setResolutionNote('');
-      await load(); void syncAll(profile?.branch_id ?? null);
+      await syncAll(profile?.branch_id ?? null); await load();
     } catch (error) { toast(errMsg(error), 'error'); }
     finally { setBusy(false); }
   };
@@ -236,7 +236,7 @@ export default function StaffStock() {
         toast('Pending issue cancelled and central stock released.', 'ok');
       }
       setResolution(null); setResolutionNote('');
-      await load(); void syncAll(profile?.branch_id ?? null);
+      await syncAll(profile?.branch_id ?? null); await load();
     } catch (error) { toast(errMsg(error), 'error'); }
     finally { setBusy(false); }
   };
