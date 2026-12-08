@@ -216,7 +216,7 @@ export function WorkShiftReport() {
           </>
         )}
       </Card>
-      {mode === 'shift' && !shift ? <Card className="p-6 text-center text-sm text-muted">{isAdmin ? 'Add a working shift above to get shift reports.' : 'The administrator has not defined any working shifts yet.'}</Card> : (
+      {mode === 'shift' && !shift ? <Card className="p-6 text-center text-sm text-muted">{canManageShifts ? 'Add a working shift above to get shift reports.' : 'The administrator has not defined any working shifts yet.'}</Card> : (
         <div className="space-y-4">
           <ReportView title={mode === 'shift' ? `${shift?.name} shift report` : 'Report for the selected period'} subtitle={mode === 'shift' ? `${shift?.name} ${hhmm(shift!.start_time)}–${hhmm(shift!.end_time)}, ${fmtDate(d0)}${d1 !== d0 ? ` to ${fmtDate(d1)}` : ''}` : period(from, to)} filename="shift-report" grid={grid} loading={r.loading} error={r.error} />
           {(profile?.role === 'admin' || profile?.permission_keys?.includes('reports') || profile?.permission_keys?.includes('sales_reports_all') || profile?.permission_keys?.includes('users_performance')) &&
