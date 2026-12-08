@@ -7,22 +7,24 @@ import { downloadCSV, fmtDate, money, num, todayISO } from '../lib/format';
 import { PAY_LABEL, type PayMethod } from '../lib/types';
 import { Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Spinner, Stat, Table, Td } from '../components/ui';
 import { useAuth } from '../lib/auth';
+import { can } from '../lib/permissions';
 import { Tabs } from '../components/ui';
 import { ExpiryReport, InventoryReport, LowStockReport, OutOfStockReport, SalesPerformance, StaffPerformance, StockHistory, StockPerformance, WorkShiftReport } from './reports/ReportTabs';
 
 function SummaryTab() {
   const { profile } = useAuth();
+  const canProfit = can(profile?.role, 'reports', profile?.permission_keys) && (profile?.role === 'admin' || !!profile?.permission_keys?.includes('profit_report'));
   const waitingN = useWaitingSales().length;
   const [from, setFrom] = useState(todayISO().slice(0, 8) + '01');
   const [to, setTo] = useState(todayISO());
 
   // Profit uses hidden purchase costs, so only the administrator's server function returns it.
   const profit = useAsync(async () => {
-    if (profile?.role !== 'admin') return null;
+    if (!canProfit) return null;
     const { data, error } = await supabase.rpc('profit_report', { p_from: new Date(from + 'T00:00:00').toISOString(), p_to: new Date(to + 'T23:59:59.999').toISOString() });
     if (error) throw error;
     return data as { revenue: number; refunds: number; cost_of_goods: number; gross_profit: number; lines_without_cost: number; top_products: { name: string; qty: number; revenue: number; cost: number; profit: number }[] };
-  }, [from, to, profile?.role], { cacheKey: `reports.profit.${from}.${to}` });
+  }, [from, to, canProfit], { cacheKey: `reports.profit.${from}.${to}.${canProfit}` });
 
   const r = useAsync(async () => {
     const start = new Date(from + 'T00:00:00').toISOString();
@@ -98,24 +100,40 @@ function SummaryTab() {
 
 type Tab = 'summary' | 'sales' | 'staff' | 'shifts' | 'stockperf' | 'stockhist' | 'inventory' | 'expiry' | 'low' | 'out';
 export default function Reports() {
+  const { profile } = useAuth();
   const [tab, setTab] = useState<Tab>('sales');
+  const keys = profile?.permission_keys ?? [];
+  const admin = profile?.role === 'admin';
+  const has = (key: string) => admin || keys.includes(key);
+  const allReports = has('reports') || (keys.length === 0 && profile?.role === 'pharmacist');
+  const reportTabs = [
+    { id: 'sales' as Tab, label: 'Sales performance', show: allReports || has('sales_reports_all') || has('sales_reports_own') },
+    { id: 'staff' as Tab, label: 'Staff performance', show: allReports || has('sales_reports_all') || has('users_performance') },
+    { id: 'shifts' as Tab, label: 'Work shifts', show: allReports || has('sales_reports_shift') || has('shifts_manage') || has('shifts') },
+    { id: 'stockperf' as Tab, label: 'Stock performance', show: allReports || has('inventory_reports') },
+    { id: 'stockhist' as Tab, label: 'Stock history', show: allReports || has('stock_movement_report') || has('stock_movement_full') },
+    { id: 'inventory' as Tab, label: 'Inventory', show: allReports || has('inventory_reports') },
+    { id: 'expiry' as Tab, label: 'Expiry list', show: allReports || has('expired_view') || has('inventory_reports') },
+    { id: 'low' as Tab, label: 'Low stock', show: allReports || has('low_stock') || has('inventory_reports') },
+    { id: 'out' as Tab, label: 'Out of stock', show: allReports || has('low_stock') || has('inventory_reports') },
+    { id: 'summary' as Tab, label: 'Summary & profit', show: allReports || has('sales_reports_all') || has('sales_reports_own') || has('sales_reports_shift') || has('expenses') || has('expenses_review') },
+  ].filter((item) => item.show);
+  const visibleTabs = reportTabs.length ? reportTabs : [{ id: 'sales' as Tab, label: 'Sales performance', show: true }];
+  const activeTab = visibleTabs.some((item) => item.id === tab) ? tab : visibleTabs[0].id;
   return (
     <>
-      <PageHeader title="Reports" subtitle="Every report can be exported to Excel (CSV) or printed / saved as PDF" />
-      <div className="no-print"><Tabs value={tab} onChange={setTab} tabs={[
-        { id: 'sales', label: 'Sales performance' }, { id: 'staff', label: 'Staff performance' }, { id: 'shifts', label: 'Work shifts' },
-        { id: 'stockperf', label: 'Stock performance' }, { id: 'stockhist', label: 'Stock history' }, { id: 'inventory', label: 'Inventory' },
-        { id: 'expiry', label: 'Expiry list' }, { id: 'low', label: 'Low stock' }, { id: 'out', label: 'Out of stock' }, { id: 'summary', label: 'Summary & profit' }]} /></div>
-      {tab === 'summary' && <SummaryTab />}
-      {tab === 'sales' && <SalesPerformance />}
-      {tab === 'staff' && <StaffPerformance />}
-      {tab === 'shifts' && <WorkShiftReport />}
-      {tab === 'stockperf' && <StockPerformance />}
-      {tab === 'stockhist' && <StockHistory />}
-      {tab === 'inventory' && <InventoryReport />}
-      {tab === 'expiry' && <ExpiryReport />}
-      {tab === 'low' && <LowStockReport />}
-      {tab === 'out' && <OutOfStockReport />}
+      <PageHeader title="Reports" subtitle="Only the reports assigned to your staff account are shown. Export to CSV or print / save as PDF." />
+      <div className="no-print"><Tabs value={activeTab} onChange={(next) => setTab(next as Tab)} tabs={visibleTabs.map(({id,label}) => ({id,label}))} /></div>
+      {activeTab === 'summary' && <SummaryTab />}
+      {activeTab === 'sales' && <SalesPerformance />}
+      {activeTab === 'staff' && <StaffPerformance />}
+      {activeTab === 'shifts' && <WorkShiftReport />}
+      {activeTab === 'stockperf' && <StockPerformance />}
+      {activeTab === 'stockhist' && <StockHistory />}
+      {activeTab === 'inventory' && <InventoryReport />}
+      {activeTab === 'expiry' && <ExpiryReport />}
+      {activeTab === 'low' && <LowStockReport />}
+      {activeTab === 'out' && <OutOfStockReport />}
     </>
   );
 }
