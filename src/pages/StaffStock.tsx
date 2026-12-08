@@ -344,7 +344,7 @@ export default function StaffStock() {
           <div className="mt-4 border-t border-line pt-3">
             <h3 className="mb-2 text-sm font-semibold">Request a return to central store</h3>
             <div className="grid gap-2 sm:grid-cols-2">
-              {myBalances.filter((row) => row.sellable_quantity > 0).map((row) => (
+              {myBalances.filter((row) => row.returnable_quantity > 0).map((row) => (
                 <Field key={row.batch_id} label={`${drugById.get(row.drug_id)?.name ?? 'Product'} · ${row.batch_number} (up to ${row.returnable_quantity})`}>
                   <Input inputMode="numeric" placeholder="Quantity to return" value={returnQuantities[row.batch_id] ?? ''} onChange={(event) => setReturnQuantities((old) => ({ ...old, [row.batch_id]: event.target.value.replace(/\D/g, '') }))} />
                 </Field>
