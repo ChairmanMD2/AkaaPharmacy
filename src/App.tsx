@@ -12,6 +12,7 @@ const PaystackReturn = lazy(() => import('./pages/PaystackReturn'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const POS = lazy(() => import('./pages/POS'));
 const CreditAccounts = lazy(() => import('./pages/CreditAccounts'));
+const Customers = lazy(() => import('./pages/Customers'));
 const Inventory = lazy(() => import('./pages/Inventory'));
 const StaffStock = lazy(() => import('./pages/StaffStock'));
 const Receiving = lazy(() => import('./pages/Receiving'));
@@ -68,6 +69,7 @@ function Gate() {
           <Route path="receiving" element={<Guard feature="receiving"><Receiving /></Guard>} />
           <Route path="sales" element={<Guard feature="sales"><Sales /></Guard>} />
           <Route path="credit-accounts" element={<Guard feature="credit_accounts"><CreditAccounts /></Guard>} />
+          <Route path="customers" element={<Guard feature="customers_manage"><Customers /></Guard>} />
           <Route path="orders" element={<Guard feature="orders"><Orders /></Guard>} />
           <Route path="deliveries" element={<Guard feature="deliveries"><Deliveries /></Guard>} />
           <Route path="tracking" element={<Guard feature="tracking"><Tracking /></Guard>} />
