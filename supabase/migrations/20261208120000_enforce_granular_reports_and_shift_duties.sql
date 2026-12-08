@@ -18,7 +18,7 @@ begin
   end if;
   if not (duties && array[
     'reports','sales_reports_all','sales_reports_own','sales_reports_shift',
-    'inventory_reports','stock_movement_report','low_stock','expired_view',
+    'inventory_reports','stock_movement_report','stock_movement_full','low_stock','expired_view',
     'users_performance','profit_report','shifts','shifts_manage'
   ]::text[]) then
     raise exception 'You do not have an assigned reporting duty' using errcode='42501';
