@@ -144,6 +144,16 @@ if (!layoutSource.includes("to: '/staff-stock'")) {
   if (!layoutSource.includes(anchor)) throw new Error('Staff custody navigation patch: could not locate Inventory navigation entry');
   layoutSource = layoutSource.replace(anchor, anchor + "\n  { to: '/staff-stock', label: 'Staff stock', icon: PackageCheck, feature: 'stock_custody' },");
 }
+// Branding is normalized after the compressed Layout snapshot is restored.
+// This prevents the pre-branding name from reappearing in the main staff drawer
+// on every Vercel build.
+layoutSource = layoutSource
+  .replace(/\bAkaaPharmacy\b/gi, 'AKAA PHARMACY')
+  .replace(/\bAkaa Pharmacy\b/gi, 'AKAA PHARMACY');
+if (!layoutSource.includes('AKAA PHARMACY')) {
+  throw new Error('Main drawer branding patch: expected AKAA PHARMACY after normalization');
+}
+
 await writeFile(layoutPath, layoutSource);
 
 // Keep customer Paystack initialization aligned with the server-side contract:
