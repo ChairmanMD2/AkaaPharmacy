@@ -15,7 +15,7 @@ export default function TransactionAudit(){
  const matches=useAsync(async()=>{
   if(!query.trim())return [] as OrderMatch[];
   const {data,error}=await supabase.from('orders').select('id,order_no,created_at,total,status')
-   .or('order_no.ilike.%'+query.trim().replace(/[,%()]/g,'')+'%,id.eq.'+query.trim()).order('created_at',{ascending:false}).limit(12);
+   .ilike('order_no','%'+query.trim().replace(/[,%]/g,'')+'%').order('created_at',{ascending:false}).limit(12);
   if(error)throw error; return (data??[]) as OrderMatch[];
  },[query],{cacheKey:'transaction.audit.search.'+query});
  const timeline=useAsync(async()=>{
