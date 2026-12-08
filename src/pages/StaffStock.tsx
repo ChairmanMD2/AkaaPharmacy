@@ -13,8 +13,8 @@ import { availableToCentral } from '../lib/custody';
 import { syncAll } from '../lib/sync';
 
 interface Person { id: string; full_name: string; role: string; branch_id: string }
-interface BatchBalance { batch_id: string; drug_id: string; branch_id: string; batch_number: string; expiry_date: string; quantity_held: number; pending_return: number; sellable_quantity: number }
-interface ManagerBalance { staff_id: string; full_name: string; role: string; batch_id: string; drug_id: string; branch_id: string; batch_number: string; expiry_date: string; quantity_held: number; pending_return: number; sellable_quantity: number }
+interface BatchBalance { batch_id: string; drug_id: string; branch_id: string; batch_number: string; expiry_date: string; quantity_held: number; pending_return: number; returnable_quantity: number; sellable_quantity: number }
+interface ManagerBalance { staff_id: string; full_name: string; role: string; batch_id: string; drug_id: string; branch_id: string; batch_number: string; expiry_date: string; quantity_held: number; pending_return: number; returnable_quantity: number; sellable_quantity: number }
 interface Issue { id: string; branch_id: string; staff_id: string; issued_by: string; status: string; note: string | null; resolution_note: string | null; created_at: string; accepted_at: string | null }
 interface IssueItem { id: string; issue_id: string; batch_id: string; drug_id: string; quantity: number }
 interface StockReturn { id: string; branch_id: string; staff_id: string; requested_by: string; status: string; note: string | null; resolution_note: string | null; created_at: string }
@@ -97,7 +97,7 @@ export default function StaffStock() {
     } finally {
       setLoading(false);
     }
-  }, [profile?.id, profile?.branch_id, online, manager]);
+  }, [profile?.id, profile?.branch_id, online, manager, selectedStaff]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -129,8 +129,11 @@ export default function StaffStock() {
         p_staff: selectedStaff, p_items: items, p_note: issueNote.trim() || null,
       });
       if (error) throw error;
-      const created = issues.find((row) => row.id === data);
-      if (created) setVoucher(created);
+      setVoucher({
+        id: String(data), branch_id: profile?.branch_id ?? '', staff_id: selectedStaff,
+        issued_by: profile?.id ?? '', status: 'pending_acceptance', note: issueNote.trim() || null,
+        resolution_note: null, created_at: new Date().toISOString(), accepted_at: null,
+      });
       setIssueLines([{ id: uid(), batch_id: '', quantity: '1' }]);
       setIssueNote('');
       toast('Issue voucher created. The stock is reserved from central availability until the named staff member accepts it.', 'ok');
@@ -161,7 +164,7 @@ export default function StaffStock() {
       .map((row) => ({ batch_id: row.batch_id, quantity: Math.floor(Number(returnQuantities[row.batch_id])) }));
     if (!items.length) return toast('Enter a return quantity for at least one batch.', 'error');
     for (const item of items) {
-      const current = myBalances.find((row) => row.batch_id === item.batch_id)?.sellable_quantity ?? 0;
+      const current = myBalances.find((row) => row.batch_id === item.batch_id)?.returnable_quantity ?? 0;
       if (item.quantity > current) return toast(`You can request at most ${current} unit(s) from that batch.`, 'error');
     }
     setBusy(true);
@@ -316,7 +319,7 @@ export default function StaffStock() {
             <h3 className="mb-2 text-sm font-semibold">Request a return to central store</h3>
             <div className="grid gap-2 sm:grid-cols-2">
               {myBalances.filter((row) => row.sellable_quantity > 0).map((row) => (
-                <Field key={row.batch_id} label={`${drugById.get(row.drug_id)?.name ?? 'Product'} · ${row.batch_number} (up to ${row.sellable_quantity})`}>
+                <Field key={row.batch_id} label={`${drugById.get(row.drug_id)?.name ?? 'Product'} · ${row.batch_number} (up to ${row.returnable_quantity})`}>
                   <Input inputMode="numeric" placeholder="Quantity to return" value={returnQuantities[row.batch_id] ?? ''} onChange={(event) => setReturnQuantities((old) => ({ ...old, [row.batch_id]: event.target.value.replace(/\D/g, '') }))} />
                 </Field>
               ))}
