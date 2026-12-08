@@ -3,7 +3,8 @@ import type { Role } from './types';
 export type Feature =
   | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders' | 'history'
   | 'credit_accounts' | 'deliveries' | 'tracking' | 'wishlist' | 'shifts' | 'expenses' | 'expenses_review'
-  | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage';
+  | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage'
+  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher';
 
 const MAP: Record<Feature, Role[]> = {
   dashboard: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
@@ -31,6 +32,9 @@ const MAP: Record<Feature, Role[]> = {
   pos_price_override: ['admin', 'pharmacist'],
   services_manage: ['admin', 'pharmacist'],
   history: ['admin'],
+  stock_custody: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
+  stock_custody_manage: ['admin', 'pharmacist', 'inventory_officer'],
+  store_issuing_voucher: ['admin', 'pharmacist', 'inventory_officer'],
 };
 
 /**
@@ -38,6 +42,6 @@ const MAP: Record<Feature, Role[]> = {
  * Older cached profiles keep the existing role defaults until they refresh from Supabase.
  */
 export const can = (role: Role | undefined, feature: Feature, permissionKeys?: string[]) =>
-  !!role && (role === 'admin' || (permissionKeys ? permissionKeys.includes(feature) : MAP[feature].includes(role)));
+  !!role && (role === 'admin' || (permissionKeys ? (permissionKeys.includes(feature) || (feature === 'stock_custody' && permissionKeys.includes('stock_custody_manage'))) : MAP[feature].includes(role)));
 
 export const isCourier = (role?: Role) => role === 'rider' || role === 'courier';

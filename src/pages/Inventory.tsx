@@ -8,7 +8,8 @@ import { db } from '../lib/db';
 import { errMsg, isNetworkError, supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
-import { availableFromBatches, pullCatalog } from '../lib/sync';
+import { pullCatalog } from '../lib/sync';
+import { availableToCentral, availableToCentralForDrug } from '../lib/custody';
 import { daysUntil, downloadCSV, fmtDate, money, num, todayISO, uid } from '../lib/format';
 import type { Batch, Drug } from '../lib/types';
 import { beep, findByBarcode, useBarcodeScanner } from '../lib/scanner';
@@ -28,6 +29,7 @@ export default function Inventory() {
   const write = can(profile?.role, 'inventory_write', profile?.permission_keys);
   const drugs = useLiveQuery(() => db.drugs.toArray(), []);
   const batches = useLiveQuery(() => db.batches.toArray(), []);
+  const custody = useLiveQuery(() => db.custody.toArray(), [], []);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [edit, setEdit] = useState<Partial<Drug> | null>(null);
@@ -39,13 +41,13 @@ export default function Inventory() {
     const t = todayISO();
     return (drugs ?? []).map((d) => {
       const bs = (batches ?? []).filter((b) => b.drug_id === d.id && b.quantity_remaining > 0);
-      const available = availableFromBatches(batches ?? [], d.id);
+      const available = availableToCentralForDrug(batches ?? [], custody ?? [], d.id);
       const live = bs.filter((b) => b.expiry_date >= t).sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
       const nearest = live[0]?.expiry_date;
       const expiredQty = bs.filter((b) => b.expiry_date < t).reduce((s, b) => s + b.quantity_remaining, 0);
       return { d, available, nearest, expiredQty, expiring: nearest ? daysUntil(nearest) <= 90 : false };
     });
-  }, [drugs, batches]);
+  }, [drugs, batches, custody]);
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -173,6 +175,7 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
 // ───────────── batches ─────────────
 function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write: boolean; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
+  const custody = useLiveQuery(() => db.custody.toArray(), [], []);
   const list = useLiveQuery(() => db.batches.where('drug_id').equals(drug.id).toArray(), [drug.id], [] as Batch[]);
   const [adj, setAdj] = useState<Batch | null>(null);
   const [delta, setDelta] = useState('');
@@ -200,7 +203,7 @@ function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write:
                 <div><p className="font-medium">Batch {b.batch_number}</p><p className="text-xs text-muted">Expires {fmtDate(b.expiry_date)}{b.quantity_reserved ? ` · ${b.quantity_reserved} reserved` : ''}</p></div>
                 <div className="flex items-center gap-2">
                   {days < 0 ? <Badge tone="bad">Expired</Badge> : days <= 90 ? <Badge tone="warn">{days} days</Badge> : null}
-                  <span className="w-14 text-right font-semibold tnum">{num(b.quantity_remaining)}</span>
+                  <span className="w-14 text-right font-semibold tnum">{num(availableToCentral(b, custody ?? []))}</span>
                   {write && <Button size="sm" onClick={() => { setAdj(b); setType(days < 0 ? 'expired_writeoff' : 'adjustment'); setDelta(days < 0 ? String(-b.quantity_remaining) : ''); }}>Adjust</Button>}
                 </div>
               </li>
@@ -210,7 +213,7 @@ function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write:
       )}
       {adj && (
         <Modal title={`Adjust batch ${adj.batch_number}`} onClose={() => setAdj(null)} footer={<><Button onClick={() => setAdj(null)}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}>Save adjustment</Button></>}>
-          <p className="mb-3 text-sm text-muted">Currently {adj.quantity_remaining} in this batch. Every adjustment is recorded in the stock ledger with your name.</p>
+          <p className="mb-3 text-sm text-muted">Physical on-hand: {adj.quantity_remaining}; available centrally: {availableToCentral(adj, custody ?? [])}. Assigned and reserved quantities are protected by the server. Every adjustment is recorded in the stock ledger with your name.</p>
           <div className="grid gap-3">
             <Field label="Type"><Select value={type} onChange={(e) => setType(e.target.value)}><option value="adjustment">Stock-take correction</option><option value="expired_writeoff">Expired / damaged write-off</option><option value="return">Return to stock</option></Select></Field>
             <Field label="Change in quantity" hint="Negative removes stock, positive adds."><Input value={delta} inputMode="numeric" onChange={(e) => setDelta(e.target.value.replace(/[^\d-]/g, ''))} /></Field>

@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { Batch, Drug, PendingSale } from './types';
+import type { Batch, Drug, PendingSale, StaffCustodySnapshot } from './types';
 
 export type OpType = 'expense.add' | 'wish.add' | 'wish.update' | 'wish.fulfil' | 'supplier.add' | 'receipt.create' | 'order.payment' | 'shift.open' | 'shift.close' | 'service.add' | 'track.points' | 'customer.profile' | 'customer.address.save' | 'customer.address.delete' | 'customer.wishlist' | 'credit.repayment' | 'inventory.import' | 'customer.payment.submit';
 export interface OutboxOp {
@@ -32,6 +32,7 @@ class AppDB extends Dexie {
   cache!: Table<CacheRow, string>;
   meta!: Table<{ key: string; value: any }, string>;
   customer_orders!: Table<CustomerDraft, string>;
+  custody!: Table<StaffCustodySnapshot, string>;
 
   constructor() {
     super('akaa_pharmacy');
@@ -68,6 +69,18 @@ class AppDB extends Dexie {
       meta: 'key',
       customer_orders: 'id, user_id, status, created_at, order_id',
     });
+    this.version(5).stores({
+      drugs: 'id, name, barcode',
+      batches: 'id, drug_id, expiry_date',
+      pending_sales: 'id, status, created_at',
+      branches: 'id',
+      outbox: 'id, status, created_at',
+      cache: 'key',
+      meta: 'key',
+      customer_orders: 'id, user_id, status, created_at, order_id',
+      custody: 'batch_id, drug_id, branch_id',
+    });
+
   }
 }
 

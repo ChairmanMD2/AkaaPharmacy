@@ -29,6 +29,14 @@ export interface Drug {
   is_active: boolean;
 }
 
+export interface StaffCustodySnapshot {
+  batch_id: string;
+  drug_id: string;
+  branch_id: string;
+  total_held: number;
+  my_held: number;
+}
+
 export interface Batch {
   id: string;
   drug_id: string;
@@ -62,7 +70,7 @@ export interface PendingSale {
   subtotal: number;
   total: number;
   payments: { method: PayMethod; amount: number; reference?: string }[];
-  alloc: { batch_id: string; qty: number }[];
+  alloc: { batch_id: string; qty: number; custody_qty?: number }[];
   status: 'pending' | 'syncing' | 'synced' | 'error';
   error?: string;
   attempts: number;
