@@ -43,10 +43,11 @@ export default function FinancialLedger() {
     if(r.entry_type==='sale') a.sales+=Number(r.amount||0);
     if(r.entry_type==='payment'&&r.status==='verified') a.received+=Number(r.amount||0);
     if(r.entry_type==='expense'||r.entry_type==='refund') a.expenses+=Number(r.amount||0);
+    if(r.entry_type==='customer_credit') { a.creditIssued+=Number(r.debit||0); a.creditRepaid+=Number(r.credit||0); }
     if(r.entry_type==='courier_commission'&&r.status!=='paid') a.payable+=Number(r.amount||0);
     if(r.entry_type==='courier_commission_payout') a.paid+=Number(r.amount||0);
     return a;
-  },{sales:0,received:0,expenses:0,payable:0,paid:0}),[rows]);
+  },{sales:0,received:0,expenses:0,creditIssued:0,creditRepaid:0,payable:0,paid:0}),[rows]);
   const exportRows=()=>downloadCSV('akaa-pharmacy-financial-ledger.csv',[
     ['Date','Type','Reference','Description','Direction','Amount','Debit','Credit','Status','Branch','Staff','Counterparty','Related ID','Metadata'],
     ...rows.map(r=>[r.occurred_at,r.entry_type,r.reference,r.description,r.direction,r.amount,r.debit,r.credit,r.status,r.branch_name,r.actor_name,r.counterparty,r.related_id,JSON.stringify(r.metadata??{})])
@@ -54,12 +55,14 @@ export default function FinancialLedger() {
   const clear=()=>{setFrom('');setTo('');setType('');setStatus('');setBranch('');setStaff('');setQ('');};
   return <>
     <PageHeader title="Financial ledger" subtitle="One searchable view of sales, payments, credit, expenses, refunds and courier/rider commissions" actions={<div className="flex gap-2"><Button variant="secondary" onClick={ledger.reload}><RefreshCw size={15}/>Refresh</Button><Button onClick={exportRows} disabled={!rows.length}><Download size={15}/>Export CSV</Button></div>}/>
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5 mb-4">
-      <Stat label="Sales revenue" value={money(summary.sales)}/>
-      <Stat label="Verified payments received" value={money(summary.received)}/>
-      <Stat label="Expenses & refunds" value={money(summary.expenses)}/>
-      <Stat label="Courier / rider payable" value={money(summary.payable)}/>
-      <Stat label="Commission paid" value={money(summary.paid)}/>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 mb-4">
+      <Stat label="Sales revenue · this page" value={money(summary.sales)}/>
+      <Stat label="Verified payments · this page" value={money(summary.received)}/>
+      <Stat label="Credit issued · this page" value={money(summary.creditIssued)}/>
+      <Stat label="Credit repaid · this page" value={money(summary.creditRepaid)}/>
+      <Stat label="Expenses & refunds · this page" value={money(summary.expenses)}/>
+      <Stat label="Courier / rider payable · this page" value={money(summary.payable)}/>
+      <Stat label="Commission paid · this page" value={money(summary.paid)}/>
       
     </div>
     <Card className="mb-4 p-4">
