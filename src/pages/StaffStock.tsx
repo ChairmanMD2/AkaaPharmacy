@@ -140,8 +140,8 @@ export default function StaffStock() {
       setIssueLines([{ id: uid(), batch_id: '', quantity: '1' }]);
       setIssueNote('');
       toast('Issue voucher created. The stock is reserved from central availability until the named staff member accepts it.', 'ok');
+      await syncAll(profile?.branch_id ?? null);
       await load();
-      void syncAll(profile?.branch_id ?? null);
     } catch (error) {
       toast(errMsg(error), 'error');
     } finally {
@@ -200,7 +200,7 @@ export default function StaffStock() {
       if (error) throw error;
       toast('Stock recalled to central-store availability and recorded in the custody ledger.', 'ok');
       setRecall(null); setRecallQty('1'); setRecallNote('');
-      await load(); void syncAll(profile?.branch_id ?? null);
+      await syncAll(profile?.branch_id ?? null); await load();
     } catch (error) { toast(errMsg(error), 'error'); }
     finally { setBusy(false); }
   };
