@@ -324,8 +324,17 @@ function PayModal({ order, onClose, onSaved, act }: { order: any; onClose: () =>
         ? <Button variant="primary" disabled={!(Number(amount) > 0)} onClick={() => setCollecting(true)}>Collect {money(Number(amount) || 0)} with Paystack</Button>
         : <Button variant="primary" onClick={save}>Save</Button>}</>}>
       <div className="grid gap-3">
-        {collecting && <PaystackModal amount={Number(amount) || 0} purpose="order" orderId={order.id} onClose={() => setCollecting(false)} onSuccess={(reference) => { setRef(reference); setCollecting(false); }} />}
-        {method === 'paystack' && ref && <p className="rounded-lg bg-oksoft p-2.5 text-sm text-ok">Paystack payment confirmed ({ref}). Press Save to attach it to this order.</p>}
+        {collecting && <PaystackModal amount={Number(amount) || 0} purpose="order" orderId={order.id} onClose={() => setCollecting(false)} onSuccess={(reference) => {
+          setRef(reference); setCollecting(false);
+          void (async () => {
+            const saved = await act(
+              () => supabase.rpc('add_order_payment', { p_order: order.id, p_method: 'paystack', p_amount: Number(amount), p_reference: reference }),
+              'Paystack payment verified and attached to the order.',
+            );
+            if (saved) { onClose(); onSaved?.(); }
+          })();
+        }} />}
+        {method === 'paystack' && ref && <p className="rounded-lg bg-oksoft p-2.5 text-sm text-ok">Paystack confirmed ({ref}). The app is attaching the verified payment to this order.</p>}
         <Field label="Method"><Select value={method} onChange={(e) => { setMethod(e.target.value as PayMethod); setRef(''); }}>{methods.map((m) => <option key={m} value={m}>{PAY_LABEL[m]}</option>)}</Select></Field>
         <Field label="Amount"><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} /></Field>
         {(method === 'transfer' || method === 'pos_terminal') && <Field label={method === 'transfer' ? 'Transfer ID / reference *' : 'POS approval code *'} hint="Each reference can be used once."><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>}
