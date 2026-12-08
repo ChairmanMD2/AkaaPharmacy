@@ -20,6 +20,7 @@ const ACTION: Record<string, string> = {
   order_status: 'Order status changed',
   set_wholesale_prices: 'Changed wholesale pricing',
   backdate_sale: 'Recorded a backdated sale',
+  set_consumption_rate: 'Changed an inventory consumption rate',
 };
 
 const TABLE: Record<string, string> = {

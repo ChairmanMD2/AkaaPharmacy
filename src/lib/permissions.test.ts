@@ -24,6 +24,12 @@ describe('delegated staff workspaces', () => {
     expect(can('inventory_officer', 'inventory', [])).toBe(false);
   });
 
+  it('opens inventory consumption-rate management only with its explicit duty', () => {
+    expect(can('cashier', 'inventory', ['consumption_rates'])).toBe(true);
+    expect(can('cashier', 'consumption_rates', ['consumption_rates'])).toBe(true);
+    expect(can('cashier', 'consumption_rates', [])).toBe(false);
+  });
+
   it('exposes customer directory only to staff with customer-management duty', () => {
     expect(can('cashier', 'customers_manage', ['customers_manage'])).toBe(true);
     expect(can('cashier', 'customers_manage', ['credit_accounts'])).toBe(false);
