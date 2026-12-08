@@ -85,18 +85,36 @@ await import('./patch-customer-order-ux.mjs');
 const dbPath = path.join(root, 'src/lib/db.ts');
 let dbSource = await readFile(dbPath, 'utf8');
 if (!dbSource.includes("custody!: Table<StaffCustodySnapshot, string>;")) {
+  if (!dbSource.includes('StaffCustodySnapshot')) {
+    dbSource = dbSource.replace(
+      "import type { Batch, Drug, PendingSale } from './types';",
+      "import type { Batch, Drug, PendingSale, StaffCustodySnapshot } from './types';",
+    );
+  }
   dbSource = dbSource.replace(
-    "import type { Batch, Drug, PendingSale } from './types';",
-    "import type { Batch, Drug, PendingSale, StaffCustodySnapshot } from './types';",
+    /  customer_orders!: Table<CustomerDraft, string>;\\r?\\n/,
+    "  customer_orders!: Table<CustomerDraft, string>;\\n  custody!: Table<StaffCustodySnapshot, string>;\\n",
   );
-  dbSource = dbSource.replace(
-    "  customer_orders!: Table<CustomerDraft, string>;",
-    "  customer_orders!: Table<CustomerDraft, string>;\\n  custody!: Table<StaffCustodySnapshot, string>;",
-  );
-  const schemaEnd = "      customer_orders: 'id, user_id, status, created_at, order_id',\\n    });\\n  }\\n}";
-  const schemaNext = "      customer_orders: 'id, user_id, status, created_at, order_id',\\n    });\\n    this.version(5).stores({\\n      drugs: 'id, name, barcode',\\n      batches: 'id, drug_id, expiry_date',\\n      pending_sales: 'id, status, created_at',\\n      branches: 'id',\\n      outbox: 'id, status, created_at',\\n      cache: 'key',\\n      meta: 'key',\\n      customer_orders: 'id, user_id, status, created_at, order_id',\\n      custody: 'batch_id, drug_id, branch_id',\\n    });\\n  }\\n}";
-  if (!dbSource.includes(schemaEnd)) throw new Error('Staff custody Dexie patch: could not locate version 4 schema');
-  dbSource = dbSource.replace(schemaEnd, schemaNext);
+  if (!dbSource.includes("custody!: Table<StaffCustodySnapshot, string>;")) {
+    throw new Error('Staff custody Dexie patch: could not locate customer_orders table declaration');
+  }
+  if (!dbSource.includes("this.version(5).stores({")) {
+    const constructorEnd = dbSource.lastIndexOf('\\n  }\\n}');
+    if (constructorEnd < 0) throw new Error('Staff custody Dexie patch: could not locate AppDB constructor end');
+    const versionFive = `
+    this.version(5).stores({
+      drugs: 'id, name, barcode',
+      batches: 'id, drug_id, expiry_date',
+      pending_sales: 'id, status, created_at',
+      branches: 'id',
+      outbox: 'id, status, created_at',
+      cache: 'key',
+      meta: 'key',
+      customer_orders: 'id, user_id, status, created_at, order_id',
+      custody: 'batch_id, drug_id, branch_id',
+    });`;
+    dbSource = dbSource.slice(0, constructorEnd) + versionFive + dbSource.slice(constructorEnd);
+  }
   await writeFile(dbPath, dbSource);
 }
 
