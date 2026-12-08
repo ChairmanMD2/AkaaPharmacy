@@ -50,7 +50,25 @@ export default function Courier() {
   useEffect(() => startRealtime(() => undefined), []);
   useEffect(() => { const run = () => { void pushOutbox(); }; const off = onReconnect(run); const t = setInterval(() => { if (navigator.onLine) run(); }, 20000); return () => { off(); clearInterval(t); }; }, []);
 
+  const performance = useAsync(async () => {
+    if (!profile?.id) return { commissions: [], reviews: [] };
+    const [c, r] = await Promise.all([
+      supabase.from('courier_commissions').select('id,commission_amount,status,earned_at,delivery_job_id,order_id,commission_rate').eq('payee_user_id', profile.id).order('earned_at', { ascending: false }).limit(100),
+      supabase.from('delivery_reviews').select('id,rating,comment,created_at,delivery_job_id').eq('courier_id', profile.id).order('created_at', { ascending: false }).limit(50),
+    ]);
+    if (c.error) throw c.error;
+    if (r.error) throw r.error;
+    return { commissions: c.data ?? [], reviews: r.data ?? [] };
+  }, [profile?.id], { cacheKey: 'courier.performance.' + (profile?.id ?? '') });
+
   const list = jobs.data ?? [];
+  const deliveredCount = list.filter((j) => j.status === 'delivered').length;
+  const failedCount = list.filter((j) => j.status === 'failed' || j.status === 'returned').length;
+  const commissionRows = performance.data?.commissions ?? [];
+  const reviews = performance.data?.reviews ?? [];
+  const earnedCommission = commissionRows.filter((c: any) => c.status !== 'paid').reduce((n: number, c: any) => n + Number(c.commission_amount || 0), 0);
+  const paidCommission = commissionRows.filter((c: any) => c.status === 'paid').reduce((n: number, c: any) => n + Number(c.commission_amount || 0), 0);
+  const averageRating = reviews.length ? reviews.reduce((n: number, r: any) => n + Number(r.rating || 0), 0) / reviews.length : null;
   const active = list.filter((j) => ACTIVE.includes(j.status));
   const done = list.filter((j) => !ACTIVE.includes(j.status)).slice(0, 8);
   const onRoad = active.filter((j) => j.status === 'picked_up' || j.status === 'in_transit');
@@ -76,6 +94,22 @@ export default function Courier() {
       </header>
 
       <main className="flex-1 space-y-3 p-3 sm:p-4">
+        <Card className="p-3">
+          <div className="mb-2 flex items-center justify-between"><b className="text-sm">Delivery performance & earnings</b><Badge tone="ok">{deliveredCount} successful</Badge></div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <div className="rounded-lg bg-surface2 p-2"><p className="text-[11px] text-muted">Delivered</p><b className="text-lg tnum">{deliveredCount}</b></div>
+            <div className="rounded-lg bg-surface2 p-2"><p className="text-[11px] text-muted">Other outcomes</p><b className="text-lg tnum">{failedCount}</b></div>
+            <div className="rounded-lg bg-surface2 p-2"><p className="text-[11px] text-muted">Commission payable</p><b className="text-lg tnum">{money(earnedCommission)}</b></div>
+            <div className="rounded-lg bg-surface2 p-2"><p className="text-[11px] text-muted">Commission paid</p><b className="text-lg tnum">{money(paidCommission)}</b></div>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span>Customer rating: <b className="text-fg">{averageRating === null ? 'No ratings yet' : averageRating.toFixed(1) + ' / 5'}</b></span>
+            <span>· {reviews.length} review(s)</span>
+            {performance.loading && <span>Updating…</span>}
+          </div>
+          {reviews.length > 0 && <ul className="mt-2 space-y-1 border-t border-line pt-2">{reviews.slice(0,3).map((r:any)=><li key={r.id} className="flex justify-between gap-2 text-xs"><span>{'★'.repeat(Number(r.rating))}{'☆'.repeat(5-Number(r.rating))} {r.comment || 'Customer rating'}</span><span className="shrink-0 text-muted">{fmtDateTime(r.created_at)}</span></li>)}</ul>}
+          {performance.error && <p className="mt-2 text-xs text-warn">Earnings and ratings could not refresh. Your delivery tasks remain available.</p>}
+        </Card>
         {onRoad.length > 0 && (
           <Card className="flex items-center justify-between gap-3 p-3 text-sm">
             <span className="flex items-center gap-2"><Radio size={16} className={tracking.state === 'tracking' ? 'text-ok' : 'text-warn'} />
