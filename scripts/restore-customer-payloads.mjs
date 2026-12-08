@@ -148,8 +148,8 @@ if (!layoutSource.includes("to: '/staff-stock'")) {
 // This prevents the pre-branding name from reappearing in the main staff drawer
 // on every Vercel build.
 layoutSource = layoutSource
-  .replace(/\\bAkaaPharmacy\\b/gi, 'AKAA PHARMACY')
-  .replace(/\\bAkaa Pharmacy\\b/gi, 'AKAA PHARMACY');
+  .replace(/\bAkaaPharmacy\b/gi, 'AKAA PHARMACY')
+  .replace(/\bAkaa Pharmacy\b/gi, 'AKAA PHARMACY');
 if (!layoutSource.includes('AKAA PHARMACY')) {
   throw new Error('Main drawer branding patch: expected AKAA PHARMACY after normalization');
 }
