@@ -127,8 +127,39 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
   );
 }
 
+let dialogSequence = 0;
+let suppressDialogPop = false;
+const dialogStack: number[] = [];
+
 function useEsc(onClose: () => void) {
-  useEffect(() => { const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const id = ++dialogSequence;
+    dialogStack.push(id);
+    window.history.pushState({ ...(typeof window.history.state === 'object' && window.history.state ? window.history.state : {}), __akaaDialogId: id }, '', window.location.href);
+    const isTop = () => dialogStack[dialogStack.length - 1] === id;
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isTop()) { e.preventDefault(); closeRef.current(); }
+    };
+    const pop = () => {
+      if (suppressDialogPop) { suppressDialogPop = false; return; }
+      if (isTop()) closeRef.current();
+    };
+    window.addEventListener('keydown', key);
+    window.addEventListener('popstate', pop);
+    return () => {
+      window.removeEventListener('keydown', key);
+      window.removeEventListener('popstate', pop);
+      const wasTop = isTop();
+      const index = dialogStack.lastIndexOf(id);
+      if (index >= 0) dialogStack.splice(index, 1);
+      if (wasTop && window.history.state?.__akaaDialogId === id) {
+        suppressDialogPop = true;
+        window.history.back();
+      }
+    };
+  }, []);
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
