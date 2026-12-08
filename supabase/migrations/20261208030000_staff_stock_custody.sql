@@ -134,7 +134,7 @@ drop policy if exists staff_stock_returns_read on public.staff_stock_returns;
 create policy staff_stock_returns_read on public.staff_stock_returns
 for select to authenticated
 using (
-  staff_id = (select auth.uid())
+  (staff_id = (select auth.uid()) and (select public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]))
   or (
     (select public.can_see_branch(branch_id))
     and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
@@ -162,7 +162,7 @@ drop policy if exists staff_stock_movements_read on public.staff_stock_movements
 create policy staff_stock_movements_read on public.staff_stock_movements
 for select to authenticated
 using (
-  staff_id = (select auth.uid())
+  (staff_id = (select auth.uid()) and (select public.my_staff_permissions() && array['stock_custody','stock_custody_manage']::text[]))
   or (
     (select public.can_see_branch(branch_id))
     and (select 'stock_custody_manage' = any(public.my_staff_permissions()))
