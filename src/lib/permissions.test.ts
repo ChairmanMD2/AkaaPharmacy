@@ -24,6 +24,12 @@ describe('delegated staff workspaces', () => {
     expect(can('inventory_officer', 'inventory', [])).toBe(false);
   });
 
+  it('exposes customer directory only to staff with customer-management duty', () => {
+    expect(can('cashier', 'customers_manage', ['customers_manage'])).toBe(true);
+    expect(can('cashier', 'customers_manage', ['credit_accounts'])).toBe(false);
+    expect(can('inventory_officer', 'customers_manage', [])).toBe(false);
+  });
+
   it('allows backdated sales only when the separate backdate duty is assigned', () => {
     expect(can('cashier', 'sales_backdate', ['sales_backdate'])).toBe(true);
     expect(can('cashier', 'sales_backdate', [])).toBe(false);
