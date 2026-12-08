@@ -37,13 +37,13 @@ export default function FinancialLedger() {
   },[from,to,type,status,branch,staffId,query],{cacheKey:'financial.ledger.'+[from,to,type,status,branch,staffId,query].join('|')});
   const rows=ledger.data??[];
   const summary=useMemo(()=>rows.reduce((a,r)=>{
-    if(r.direction==='income'||r.direction==='payable') a.income+=Number(r.credit||0);
-    a.debit+=Number(r.debit||0);
+    if(r.entry_type==='sale') a.sales+=Number(r.amount||0);
+    if(r.entry_type==='payment'&&r.status==='verified') a.received+=Number(r.amount||0);
+    if(r.entry_type==='expense'||r.entry_type==='refund') a.expenses+=Number(r.amount||0);
     if(r.entry_type==='courier_commission'&&r.status!=='paid') a.payable+=Number(r.amount||0);
     if(r.entry_type==='courier_commission_payout') a.paid+=Number(r.amount||0);
-    if(r.is_cash_movement) a.cash+=Number(r.amount||0);
     return a;
-  },{income:0,debit:0,payable:0,paid:0,cash:0}),[rows]);
+  },{sales:0,received:0,expenses:0,payable:0,paid:0}),[rows]);
   const exportRows=()=>downloadCSV('akaa-pharmacy-financial-ledger.csv',[
     ['Date','Type','Reference','Description','Direction','Amount','Debit','Credit','Status','Branch','Staff','Counterparty','Related ID','Metadata'],
     ...rows.map(r=>[r.occurred_at,r.entry_type,r.reference,r.description,r.direction,r.amount,r.debit,r.credit,r.status,r.branch_name,r.actor_name,r.counterparty,r.related_id,JSON.stringify(r.metadata??{})])
@@ -52,11 +52,12 @@ export default function FinancialLedger() {
   return <>
     <PageHeader title="Financial ledger" subtitle="One searchable view of sales, payments, credit, expenses, refunds and courier/rider commissions" actions={<div className="flex gap-2"><Button variant="secondary" onClick={ledger.reload}><RefreshCw size={15}/>Refresh</Button><Button onClick={exportRows} disabled={!rows.length}><Download size={15}/>Export CSV</Button></div>}/>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5 mb-4">
-      <Stat label="Income / credits" value={money(summary.income)}/>
-      <Stat label="Debits / expenses" value={money(summary.debit)}/>
-      <Stat label="Courier payable" value={money(summary.payable)}/>
+      <Stat label="Sales revenue" value={money(summary.sales)}/>
+      <Stat label="Verified payments received" value={money(summary.received)}/>
+      <Stat label="Expenses & refunds" value={money(summary.expenses)}/>
+      <Stat label="Courier / rider payable" value={money(summary.payable)}/>
       <Stat label="Commission paid" value={money(summary.paid)}/>
-      <Stat label="Cash movements" value={money(summary.cash)}/>
+      
     </div>
     <Card className="mb-4 p-4">
       <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><WalletCards size={17}/>Ledger filters <Badge>{Number(rows[0]?.total_count??0).toLocaleString()} matching entries</Badge></div>
