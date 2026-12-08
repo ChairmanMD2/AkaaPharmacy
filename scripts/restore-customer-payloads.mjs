@@ -76,7 +76,57 @@ async function restore(directory) {
 
 await restore(payloadRoot);
 await import('../src/pages/finish-customer-shop.mjs');
+
 await import('./patch-customer-order-ux.mjs');
+
+// Reapply staff-stock custody changes after restoring the compressed deployment
+// source snapshots. These are intentionally source patches (not generated files),
+// so the build and the checked-in source stay in sync on every Vercel deployment.
+const dbPath = path.join(root, 'src/lib/db.ts');
+let dbSource = await readFile(dbPath, 'utf8');
+if (!dbSource.includes("custody!: Table<StaffCustodySnapshot, string>;")) {
+  dbSource = dbSource.replace(
+    "import type { Batch, Drug, PendingSale } from './types';",
+    "import type { Batch, Drug, PendingSale, StaffCustodySnapshot } from './types';",
+  );
+  dbSource = dbSource.replace(
+    "  customer_orders!: Table<CustomerDraft, string>;",
+    "  customer_orders!: Table<CustomerDraft, string>;\\n  custody!: Table<StaffCustodySnapshot, string>;",
+  );
+  const schemaEnd = "      customer_orders: 'id, user_id, status, created_at, order_id',\\n    });\\n  }\\n}";
+  const schemaNext = "      customer_orders: 'id, user_id, status, created_at, order_id',\\n    });\\n    this.version(5).stores({\\n      drugs: 'id, name, barcode',\\n      batches: 'id, drug_id, expiry_date',\\n      pending_sales: 'id, status, created_at',\\n      branches: 'id',\\n      outbox: 'id, status, created_at',\\n      cache: 'key',\\n      meta: 'key',\\n      customer_orders: 'id, user_id, status, created_at, order_id',\\n      custody: 'batch_id, drug_id, branch_id',\\n    });\\n  }\\n}";
+  if (!dbSource.includes(schemaEnd)) throw new Error('Staff custody Dexie patch: could not locate version 4 schema');
+  dbSource = dbSource.replace(schemaEnd, schemaNext);
+  await writeFile(dbPath, dbSource);
+}
+
+const appPath = path.join(root, 'src/App.tsx');
+let appSource = await readFile(appPath, 'utf8');
+if (!appSource.includes("const StaffStock = lazy(() => import('./pages/StaffStock'));")) {
+  const anchor = "const Inventory = lazy(() => import('./pages/Inventory'));";
+  if (!appSource.includes(anchor)) throw new Error('Staff custody route patch: could not locate Inventory route import');
+  appSource = appSource.replace(anchor, anchor + "\\nconst StaffStock = lazy(() => import('./pages/StaffStock'));");
+}
+if (!appSource.includes('path="staff-stock"')) {
+  const anchor = '<Route path="inventory" element={<Guard feature="inventory"><Inventory /></Guard>} />';
+  if (!appSource.includes(anchor)) throw new Error('Staff custody route patch: could not locate Inventory route');
+  appSource = appSource.replace(anchor, anchor + '\\n          <Route path="staff-stock" element={<Guard feature="stock_custody"><StaffStock /></Guard>} />');
+}
+await writeFile(appPath, appSource);
+
+const layoutPath = path.join(root, 'src/components/Layout.tsx');
+let layoutSource = await readFile(layoutPath, 'utf8');
+if (!layoutSource.includes('PackageCheck')) {
+  const anchor = 'MapPinned, ServerCog, PauseCircle,';
+  if (!layoutSource.includes(anchor)) throw new Error('Staff custody navigation patch: could not locate Layout icon imports');
+  layoutSource = layoutSource.replace(anchor, anchor + ' PackageCheck,');
+}
+if (!layoutSource.includes("to: '/staff-stock'")) {
+  const anchor = "{ to: '/inventory', label: 'Inventory', icon: Package, feature: 'inventory' },";
+  if (!layoutSource.includes(anchor)) throw new Error('Staff custody navigation patch: could not locate Inventory navigation entry');
+  layoutSource = layoutSource.replace(anchor, anchor + "\\n  { to: '/staff-stock', label: 'Staff stock', icon: PackageCheck, feature: 'stock_custody' },");
+}
+await writeFile(layoutPath, layoutSource);
 
 // Keep customer Paystack initialization aligned with the server-side contract:
 // the trusted endpoint requires the exact approved order total and uses the
