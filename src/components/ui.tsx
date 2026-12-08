@@ -127,19 +127,76 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
   );
 }
 
-function useEsc(onClose: () => void) {
-  useEffect(() => { const h = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
+let overlaySequence = 0;
+
+/**
+ * Dialogs and drawers each get one history entry. Android/browser Back therefore
+ * dismisses only the topmost overlay before the router moves to the previous page.
+ * Closing with the UI also removes that history entry without closing its parent.
+ */
+function useOverlayBack(onClose: () => void) {
+  const closeRef = useRef(onClose);
+  const closing = useRef(false);
+  const popped = useRef(false);
+  const id = useRef(0);
+  closeRef.current = onClose;
+
+  useEffect(() => {
+    const overlayId = ++overlaySequence;
+    id.current = overlayId;
+    const current = window.history.state && typeof window.history.state === 'object'
+      ? window.history.state as Record<string, unknown>
+      : {};
+    window.history.pushState({ ...current, __akaaOverlayId: overlayId }, '');
+
+    const handlePop = () => {
+      if (window.history.state?.__akaaOverlayId !== overlayId && !closing.current) {
+        popped.current = true;
+        closing.current = true;
+        closeRef.current();
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && window.history.state?.__akaaOverlayId === overlayId) {
+        event.preventDefault();
+        requestClose();
+      }
+    };
+    const requestClose = () => {
+      if (closing.current) return;
+      closing.current = true;
+      if (window.history.state?.__akaaOverlayId === overlayId) window.history.back();
+      closeRef.current();
+    };
+
+    window.addEventListener('popstate', handlePop);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('popstate', handlePop);
+      window.removeEventListener('keydown', handleKey);
+      if (!popped.current && !closing.current && window.history.state?.__akaaOverlayId === overlayId) {
+        window.history.back();
+      }
+    };
+  }, []);
+
+  return () => {
+    if (closing.current) return;
+    closing.current = true;
+    if (window.history.state?.__akaaOverlayId === id.current) window.history.back();
+    closeRef.current();
+  };
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEsc(onClose);
+  const close = useOverlayBack(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center no-print" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="anim-fade absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="anim-fade absolute inset-0 bg-black/50" onClick={close} />
       <div className={cx('anim-up relative flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-line bg-surface shadow-card sm:rounded-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
-          <button aria-label="Close" onClick={onClose} className="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg"><X size={18} /></button>
+          <button aria-label="Close" onClick={close} className="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg"><X size={18} /></button>
         </div>
         <div className="overflow-y-auto p-4">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
@@ -149,14 +206,14 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
 }
 
 export function Drawer({ title, onClose, children, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
-  useEsc(onClose);
+  const close = useOverlayBack(onClose);
   return (
     <div className="fixed inset-0 z-50 no-print" role="dialog" aria-modal="true">
-      <div className="anim-fade absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="anim-fade absolute inset-0 bg-black/50" onClick={close} />
       <aside className="anim-slide absolute right-0 top-0 flex h-full w-full max-w-xl flex-col border-l border-line bg-surface shadow-card">
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
-          <button aria-label="Close" onClick={onClose} className="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg"><X size={18} /></button>
+          <button aria-label="Close" onClick={close} className="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg"><X size={18} /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-4">{children}</div>
         {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-line px-4 py-3">{footer}</div>}
