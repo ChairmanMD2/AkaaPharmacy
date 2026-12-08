@@ -41,7 +41,7 @@ const MAP: Record<Feature, Role[]> = {
 const REPORT_DUTIES = [
   'reports', 'sales_reports_all', 'sales_reports_own', 'sales_reports_shift',
   'inventory_reports', 'stock_movement_report', 'low_stock', 'expired_view',
-  'users_performance', 'profit_report',
+  'users_performance', 'profit_report', 'shifts', 'shifts_manage',
 ];
 
 const INVENTORY_DUTIES = [
