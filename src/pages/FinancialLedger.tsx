@@ -1,0 +1,90 @@
+import { useMemo, useState } from 'react';
+import { Download, RefreshCw, WalletCards } from 'lucide-react';
+import { supabase, errMsg } from '../lib/supabase';
+import { useAsync, useDebounced } from '../lib/hooks';
+import { downloadCSV, fmtDateTime, money } from '../lib/format';
+import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, SearchInput, Select, Spinner, Stat, Table, Td } from '../components/ui';
+
+type LedgerRow = {
+  event_id: string; occurred_at: string; entry_type: string; reference: string; description: string;
+  direction: string; amount: number; debit: number; credit: number; status: string;
+  branch_id: string | null; branch_name: string | null; actor_id: string | null; actor_name: string;
+  counterparty: string | null; related_id: string | null; is_cash_movement: boolean; metadata: Record<string, unknown>;
+  total_count: number;
+};
+const TYPES = [
+  ['','All transaction types'],['sale','Sales'],['payment','Payments'],['customer_order','Customer orders'],
+  ['customer_credit','Credit sales and repayments'],['expense','Expenses'],['refund','Refunds'],
+  ['courier_commission','Courier/rider commission earned'],['courier_commission_payout','Courier/rider payouts'],
+];
+const STATUS = [['','All statuses'],['verified','Verified'],['recorded','Recorded'],['pending','Pending'],['earned','Earned / payable'],['paid','Paid'],['voided','Voided'],['deleted','Deleted']];
+const label = (v: string) => v.replaceAll('_',' ').replace(/\b\w/g, c => c.toUpperCase());
+
+export default function FinancialLedger() {
+  const [from,setFrom]=useState(''); const [to,setTo]=useState('');
+  const [type,setType]=useState(''); const [status,setStatus]=useState('');
+  const [branch,setBranch]=useState(''); const [staff,setStaff]=useState('');
+  const [q,setQ]=useState(''); const query=useDebounced(q,250); const staffId=useDebounced(staff,250);
+  const ledger=useAsync(async()=>{
+    const {data,error}=await supabase.rpc('admin_financial_ledger',{
+      p_from:from?new Date(from+'T00:00:00').toISOString():null,
+      p_to:to?new Date(to+'T23:59:59.999').toISOString():null,
+      p_branch:branch||null,p_type:type||null,p_status:status||null,p_staff:staffId.trim()||null,
+      p_query:query.trim()||null,p_limit:500,p_offset:0,
+    });
+    if(error) throw error;
+    return (data??[]) as LedgerRow[];
+  },[from,to,type,status,branch,staffId,query],{cacheKey:'financial.ledger.'+[from,to,type,status,branch,staffId,query].join('|')});
+  const rows=ledger.data??[];
+  const summary=useMemo(()=>rows.reduce((a,r)=>{
+    if(r.direction==='income'||r.direction==='payable') a.income+=Number(r.credit||0);
+    a.debit+=Number(r.debit||0);
+    if(r.entry_type==='courier_commission'&&r.status!=='paid') a.payable+=Number(r.amount||0);
+    if(r.entry_type==='courier_commission_payout') a.paid+=Number(r.amount||0);
+    if(r.is_cash_movement) a.cash+=Number(r.amount||0);
+    return a;
+  },{income:0,debit:0,payable:0,paid:0,cash:0}),[rows]);
+  const exportRows=()=>downloadCSV('akaa-pharmacy-financial-ledger.csv',[
+    ['Date','Type','Reference','Description','Direction','Amount','Debit','Credit','Status','Branch','Staff','Counterparty','Related ID','Metadata'],
+    ...rows.map(r=>[r.occurred_at,r.entry_type,r.reference,r.description,r.direction,r.amount,r.debit,r.credit,r.status,r.branch_name,r.actor_name,r.counterparty,r.related_id,JSON.stringify(r.metadata??{})])
+  ]);
+  const clear=()=>{setFrom('');setTo('');setType('');setStatus('');setBranch('');setStaff('');setQ('');};
+  return <>
+    <PageHeader title="Financial ledger" subtitle="One searchable view of sales, payments, credit, expenses, refunds and courier/rider commissions" actions={<div className="flex gap-2"><Button variant="secondary" onClick={ledger.reload}><RefreshCw size={15}/>Refresh</Button><Button onClick={exportRows} disabled={!rows.length}><Download size={15}/>Export CSV</Button></div>}/>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5 mb-4">
+      <Stat label="Income / credits" value={money(summary.income)}/>
+      <Stat label="Debits / expenses" value={money(summary.debit)}/>
+      <Stat label="Courier payable" value={money(summary.payable)}/>
+      <Stat label="Commission paid" value={money(summary.paid)}/>
+      <Stat label="Cash movements" value={money(summary.cash)}/>
+    </div>
+    <Card className="mb-4 p-4">
+      <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><WalletCards size={17}/>Ledger filters <Badge>{Number(rows[0]?.total_count??0).toLocaleString()} matching entries</Badge></div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Field label="Search"><SearchInput value={q} onChange={setQ} placeholder="Receipt, order, name, amount, reference…" className="w-full"/></Field>
+        <Field label="Transaction type"><Select value={type} onChange={e=>setType(e.target.value)}>{TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</Select></Field>
+        <Field label="Status"><Select value={status} onChange={e=>setStatus(e.target.value)}>{STATUS.map(([v,l])=><option key={v} value={v}>{l}</option>)}</Select></Field>
+        <Field label="Branch ID"><Input value={branch} onChange={e=>setBranch(e.target.value)} placeholder="Optional branch UUID"/></Field>
+        <Field label="Staff UUID"><Input value={staff} onChange={e=>setStaff(e.target.value)} placeholder="Filter by staff account ID"/></Field>
+        <Field label="From"><Input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></Field>
+        <Field label="To"><Input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></Field>
+        <div className="flex items-end"><Button variant="secondary" onClick={clear}>Clear filters</Button></div>
+      </div>
+      <p className="mt-3 text-xs text-muted">Results are newest first, with a maximum of 500 entries per search. Use date ranges to inspect older activity. This ledger is a transaction audit view, not a substitute for bank reconciliation.</p>
+    </Card>
+    {ledger.loading&&!ledger.data?<Card className="p-6"><Spinner label="Loading financial ledger…"/></Card>:ledger.error?<Card className="p-4"><ErrorBox message={errMsg(ledger.error)} onRetry={ledger.reload}/></Card>:!rows.length?<Card className="p-8 text-center text-sm text-muted">No financial entries match these filters.</Card>:
+      <Card className="overflow-hidden">
+        <Table head={['Date','Type / reference','Description','Staff / counterparty','Debit','Credit','Status']}>
+          {rows.map(r=><tr key={r.event_id}>
+            <Td className="whitespace-nowrap text-xs">{fmtDateTime(r.occurred_at)}</Td>
+            <Td><b className="text-sm">{label(r.entry_type)}</b><div className="text-xs text-muted">{r.reference||r.event_id}</div></Td>
+            <Td className="min-w-48 text-sm">{r.description}<div className="text-xs text-muted">{r.branch_name||'—'}{r.metadata?.payment_method? ' · '+String(r.metadata.payment_method):''}</div></Td>
+            <Td className="text-sm">{r.actor_name||'—'}<div className="text-xs text-muted">{r.counterparty||'—'}</div></Td>
+            <Td className="whitespace-nowrap text-sm tnum">{Number(r.debit)>0?money(r.debit):'—'}</Td>
+            <Td className="whitespace-nowrap text-sm tnum">{Number(r.credit)>0?money(r.credit):'—'}</Td>
+            <Td><Badge tone={['paid','verified','recorded','delivered'].includes(r.status)?'ok':['pending','earned'].includes(r.status)?'warn':'neutral'}>{label(r.status)}</Badge></Td>
+          </tr>)}
+        </Table>
+      </Card>}
+  </>;
+}
