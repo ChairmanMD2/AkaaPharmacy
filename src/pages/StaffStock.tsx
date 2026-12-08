@@ -51,6 +51,9 @@ export default function StaffStock() {
   const [voucher, setVoucher] = useState<Issue | null>(null);
   const [resolution, setResolution] = useState<{ type: 'issue-reject' | 'issue-cancel' | 'return-reject'; id: string } | null>(null);
   const [resolutionNote, setResolutionNote] = useState('');
+  const [recall, setRecall] = useState<{ staff_id: string; batch_id: string; max: number } | null>(null);
+  const [recallQty, setRecallQty] = useState('1');
+  const [recallNote, setRecallNote] = useState('');
 
   const load = useCallback(async () => {
     if (!profile) return;
@@ -180,6 +183,28 @@ export default function StaffStock() {
     finally { setBusy(false); }
   };
 
+  const submitRecall = async () => {
+    if (!recall) return;
+    if (!recallNote.trim()) return toast('Record the reason for this stock recall.', 'error');
+    const quantity = Math.floor(Number(recallQty));
+    if (!Number.isFinite(quantity) || quantity < 1 || quantity > recall.max) {
+      return toast(`Enter a whole quantity between 1 and ${recall.max}.`, 'error');
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('manager_recall_staff_stock', {
+        p_staff: recall.staff_id,
+        p_items: [{ batch_id: recall.batch_id, quantity }],
+        p_note: recallNote.trim(),
+      });
+      if (error) throw error;
+      toast('Stock recalled to central-store availability and recorded in the custody ledger.', 'ok');
+      setRecall(null); setRecallQty('1'); setRecallNote('');
+      await load(); void syncAll(profile?.branch_id ?? null);
+    } catch (error) { toast(errMsg(error), 'error'); }
+    finally { setBusy(false); }
+  };
+
   const rejectIssue = async () => {
     if (!resolution || resolution.type !== 'issue-reject') return;
     if (!resolutionNote.trim()) return toast('Give a reason for rejecting this issue.', 'error');
@@ -287,13 +312,14 @@ export default function StaffStock() {
         <Card className="mb-4 p-4">
           <div className="mb-3 flex items-center gap-2"><ShieldCheck size={18} /><h2 className="font-semibold">Staff-held stock balances</h2></div>
           {!balances.length ? <Empty title="No stock has been issued yet" hint="Accepted issue vouchers will appear here by staff member and batch." /> : (
-            <Table head={['Staff member','Product / batch','Expiry','Held','Return pending','Sellable']}>
+            <Table head={['Staff member','Product / batch','Expiry','Held','Return pending','Sellable','']}>
               {balances.map((row) => (
                 <tr key={row.staff_id + row.batch_id}>
                   <Td><b>{row.full_name}</b><div className="text-xs text-muted">{row.role.replaceAll('_', ' ')}</div></Td>
                   <Td>{drugById.get(row.drug_id)?.name ?? 'Product'}<div className="text-xs text-muted">{row.batch_number}</div></Td>
                   <Td>{fmtDate(row.expiry_date)}</Td><Td className="tnum">{num(row.quantity_held)}</Td>
                   <Td className="tnum">{num(row.pending_return)}</Td><Td className="tnum font-semibold">{num(row.sellable_quantity)}</Td>
+                  <Td>{row.returnable_quantity > 0 && <Button size="sm" onClick={() => { setRecall({ staff_id: row.staff_id, batch_id: row.batch_id, max: row.returnable_quantity }); setRecallQty('1'); setRecallNote(''); }}>Recall</Button>}</Td>
                 </tr>
               ))}
             </Table>
@@ -415,6 +441,19 @@ export default function StaffStock() {
         </div>
       )}
 
+      {recall && (
+        <Modal title="Recall stock from staff member" onClose={() => setRecall(null)}
+          footer={<><Button onClick={() => setRecall(null)}>Close</Button><Button variant="primary" loading={busy} disabled={!online} onClick={() => void submitRecall()}>Confirm recall</Button></>}>
+          <p className="mb-3 text-sm text-muted">This records a manager-initiated return from the staff member's custody balance into central-store availability. The reason is retained in the audit trail.</p>
+          <Field label="Quantity to recall">
+            <Input inputMode="numeric" value={recallQty} onChange={(event) => setRecallQty(event.target.value.replace(/\D/g, ''))} />
+          </Field>
+          <p className="mt-1 text-xs text-muted">Maximum returnable quantity: {recall.max}</p>
+          <Field label="Reason *">
+            <Textarea value={recallNote} onChange={(event) => setRecallNote(event.target.value)} placeholder="e.g. Staff exit, transfer, stock reconciliation..." />
+          </Field>
+        </Modal>
+      )}
       {resolution && (
         <Modal title={resolution.type === 'issue-reject' ? 'Reject stock issue' : resolution.type === 'issue-cancel' ? 'Cancel pending issue' : 'Review stock return'}
           onClose={() => { setResolution(null); setResolutionNote(''); }}
