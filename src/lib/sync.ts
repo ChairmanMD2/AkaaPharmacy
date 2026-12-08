@@ -231,7 +231,6 @@ export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
     }
     const batches = await db.batches.toArray();
     const custody = await db.custody.toArray();
-    const byId = new Map(batches.map((batch) => [batch.id, { ...batch }]));
     const alloc: PendingSale['alloc'] = [];
 
     for (const item of input.items) {
@@ -242,14 +241,14 @@ export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
         throw new Error(`Not enough sellable stock for ${item.name} (have ${available}).`);
       }
       for (const line of lines) {
-        const batch = byId.get(line.batch_id);
+        const batch = batches.find((entry) => entry.id === line.batch_id);
         if (!batch) throw new Error('A selected stock batch is no longer available on this device.');
         batch.quantity_remaining -= line.qty;
         alloc.push({ batch_id: line.batch_id, qty: line.qty, custody_qty: line.custody_qty });
       }
     }
 
-    await db.batches.bulkPut(Array.from(byId.values()));
+    await db.batches.bulkPut(batches);
     await db.custody.bulkPut(custody);
 
     const services = input.services ?? [];
