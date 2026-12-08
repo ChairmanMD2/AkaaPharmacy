@@ -161,7 +161,7 @@ export default function Users() {
 
   return (
     <>
-      <PageHeader title="Users" subtitle="Staff, customer accounts, riders and couriers" actions={<div className="flex flex-wrap gap-2"><Button onClick={() => setRoleManager(true)}><ShieldCheck size={16} />Manage job titles</Button><Button variant="primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add user</Button></div>} />
+      <PageHeader title="Staff & role assignments" subtitle="Create staff accounts, manage job titles, and assign modular duties to each employee" actions={<div className="flex flex-wrap gap-2"><Button onClick={() => setRoleManager(true)}><ShieldCheck size={16} />Manage job titles & duty templates</Button><Button variant="primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add user</Button></div>} />
       {pendingCount > 0 && <Card className="mb-4 p-3 text-sm"><Badge tone="warn">{pendingCount} waiting for activation</Badge> <span className="text-muted">These accounts exist but cannot sign in to anything until you activate them (Edit).</span></Card>}
       <Card>
         {users.loading && !users.data ? <Spinner /> : users.error ? <ErrorBox message={users.error} onRetry={users.reload} /> : (
