@@ -205,7 +205,7 @@ stable
 security definer
 set search_path = ''
 as $function$
-  select greatest(
+  select case when b.expiry_date < current_date then 0 else greatest(
     0,
     coalesce((
       select sum(m.quantity_delta)::integer
@@ -219,7 +219,8 @@ as $function$
       join public.staff_stock_returns h on h.id = i.return_id
       where i.batch_id = p_batch and h.staff_id = p_staff and h.status = 'pending'
     ),0)
-  );
+  ) end
+  from public.drug_batches b where b.id=p_batch;
 $function$;
 
 revoke all on function public.staff_stock_total_held(uuid) from public,anon,authenticated;
@@ -259,7 +260,7 @@ create or replace function public.staff_stock_balances()
 returns table(
   staff_id uuid,full_name text,role public.app_role,batch_id uuid,drug_id uuid,
   branch_id uuid,batch_number text,expiry_date date,quantity_held integer,
-  pending_return integer,sellable_quantity integer
+  pending_return integer,returnable_quantity integer,sellable_quantity integer
 )
 language plpgsql
 stable
@@ -287,7 +288,8 @@ begin
   select x.staff_id,p.full_name,p.role,x.batch_id,x.drug_id,x.branch_id,
     b.batch_number,b.expiry_date,x.qty,
     coalesce(r.qty,0),
-    greatest(0,x.qty-coalesce(r.qty,0))
+    greatest(0,x.qty-coalesce(r.qty,0)),
+    case when b.expiry_date < current_date then 0 else greatest(0,x.qty-coalesce(r.qty,0)) end
   from balances x
   join public.profiles p on p.id=x.staff_id
   join public.drug_batches b on b.id=x.batch_id
@@ -476,9 +478,16 @@ begin
     if x.quantity is null or x.quantity<1 then raise exception 'Return quantity must be a positive whole number'; end if;
     select * into b from public.drug_batches where id=x.batch_id for update;
     if not found or b.branch_id is distinct from me.branch_id then raise exception 'A selected batch does not belong to your branch'; end if;
-    available := public.staff_stock_my_sellable(b.id,me.id);
+    select greatest(0,
+      coalesce((select sum(m.quantity_delta)::integer
+        from public.staff_stock_movements m where m.batch_id=b.id and m.staff_id=me.id),0)
+      - coalesce((select sum(i.quantity)::integer
+        from public.staff_stock_return_items i
+        join public.staff_stock_returns h on h.id=i.return_id
+        where i.batch_id=b.id and h.staff_id=me.id and h.status='pending'),0)
+    ) into available;
     if available < x.quantity then
-      raise exception 'You hold only % sellable unit(s) of batch %',greatest(0,available),b.batch_number;
+      raise exception 'You hold only % returnable unit(s) of batch %',greatest(0,available),b.batch_number;
     end if;
     insert into public.staff_stock_return_items(return_id,batch_id,drug_id,quantity)
     values(h,b.id,b.drug_id,x.quantity);
@@ -958,7 +967,7 @@ grant execute on function public.resolve_staff_stock_return(uuid,boolean,text) t
 create or replace function public.staff_stock_my_balances()
 returns table(
   batch_id uuid,drug_id uuid,branch_id uuid,batch_number text,expiry_date date,
-  quantity_held integer,pending_return integer,sellable_quantity integer
+  quantity_held integer,pending_return integer,returnable_quantity integer,sellable_quantity integer
 )
 language plpgsql
 stable
@@ -983,7 +992,8 @@ begin
     group by h.staff_id,i.batch_id
   )
   select x.batch_id,x.drug_id,x.branch_id,b.batch_number,b.expiry_date,
-    x.qty,coalesce(r.qty,0),greatest(0,x.qty-coalesce(r.qty,0))
+    x.qty,coalesce(r.qty,0),greatest(0,x.qty-coalesce(r.qty,0)),
+    case when b.expiry_date < current_date then 0 else greatest(0,x.qty-coalesce(r.qty,0)) end
   from balances x
   join public.drug_batches b on b.id=x.batch_id
   left join pending_returns r on r.batch_id=x.batch_id
