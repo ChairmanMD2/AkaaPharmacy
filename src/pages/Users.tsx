@@ -219,7 +219,10 @@ function PermissionsDialog({ user, catalog, permissions, managed, busy, onPermis
   onSave: () => void;
   onReset: () => void;
 }) {
-  const groups = catalog.reduce((out, p) => {
+  const [search, setSearch] = useState('');
+  const filtered = catalog.filter((p) => [p.module, p.label, p.description, p.permission_key]
+    .join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const groups = filtered.reduce((out, p) => {
     (out[p.module] ??= []).push(p);
     return out;
   }, {} as Record<string, typeof catalog>);
@@ -232,9 +235,14 @@ function PermissionsDialog({ user, catalog, permissions, managed, busy, onPermis
     <Modal title={'Assign duties · ' + (user.full_name || user.email)} onClose={onClose} wide
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={onReset} disabled={busy}>Use role defaults</Button><Button variant="primary" loading={busy} onClick={onSave}>Save assigned duties</Button></>}>
       <div className="mb-3 rounded-lg border border-line bg-surface2 p-3 text-sm">
-        <div className="flex flex-wrap items-center gap-2"><b>{ROLE_LABEL[user.role as Role]}</b><Badge tone={managed ? 'info' : 'neutral'}>{managed ? 'Custom duties active' : 'Using role defaults'}</Badge></div>
-        <p className="mt-1 text-xs text-muted">Selecting duties activates this exact per-person permission set. Clearing all boxes gives the staff member no staff screens. Use role defaults to restore the standard access set for their current role.</p>
-        <p className="mt-1 text-xs text-muted">Sensitive database operations still enforce their existing server-side role checks; a visible screen does not bypass those checks.</p>
+        <div className="flex flex-wrap items-center gap-2"><b>{ROLE_LABEL[user.role as Role]}</b><Badge tone={managed ? 'info' : 'neutral'}>{managed ? 'Custom duties active' : 'Using role defaults'}</Badge><Badge>{permissions.length} / {catalog.length} duties selected</Badge></div>
+        <p className="mt-1 text-xs text-muted">Each checkbox is an individual duty. A custom assignment replaces that person's role defaults; clearing all duties removes their staff-screen access. Use role defaults to restore the standard duties for this role.</p>
+        <p className="mt-1 text-xs text-muted">Sensitive operations are also checked by the database. A screen checkbox alone cannot bypass server-side role, branch or approval rules.</p>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <input aria-label="Search duties" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search access levels…" className="h-10 min-w-48 flex-1 rounded-lg border border-line bg-surface px-3 text-sm" />
+        <Button size="sm" onClick={() => onPermissionsChange(catalog.map((p) => p.permission_key))} disabled={busy}>Select all access levels</Button>
+        <Button size="sm" variant="secondary" onClick={() => onPermissionsChange([])} disabled={busy}>Clear all</Button>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         {Object.entries(groups).map(([module, list]) => (
@@ -250,6 +258,7 @@ function PermissionsDialog({ user, catalog, permissions, managed, busy, onPermis
             </div>
           </section>
         ))}
+        {!filtered.length && <p className="py-8 text-center text-sm text-muted">No duties match that search.</p>}
       </div>
     </Modal>
   );
