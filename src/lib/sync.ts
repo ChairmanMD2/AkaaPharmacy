@@ -1,7 +1,8 @@
 import { db, getMeta, setMeta } from './db';
 import { fetchAll, isNetworkError, errMsg, supabase } from './supabase';
 import { isPausedError, refreshPause } from './maintenance';
-import type { Batch, Drug, PendingSale } from './types';
+import type { Batch, Drug, PendingSale, StaffCustodySnapshot } from './types';
+import { allocateFEFOWithCustody, availableToStaffForDrug } from './custody';
 import { setCurrency, todayISO, uid } from './format';
 import { singleFlight } from './singleFlight';
 import { isOnline, markOffline, onReconnect } from './connectivity';
@@ -25,26 +26,42 @@ const setState = (p: Partial<typeof state>) => { state = { ...state, ...p }; lis
 export async function pullCatalog(branchId: string | null) {
   const drugs = await fetchAll<Drug>((f, t) => supabase.from('drugs').select(DRUG_COLS).order('name').range(f, t));
   let batches: Batch[] = [];
+  let custody: StaffCustodySnapshot[] = [];
   if (branchId) {
     batches = await fetchAll<Batch>((f, t) => supabase.from('drug_batches').select(BATCH_COLS).eq('branch_id', branchId).range(f, t));
+    const { data: custodyRows, error: custodyError } = await supabase.rpc('staff_stock_snapshot');
+    if (custodyError) throw custodyError;
+    custody = (custodyRows ?? []) as StaffCustodySnapshot[];
   }
   const unsynced = await db.pending_sales.where('status').anyOf('pending', 'syncing', 'error').toArray();
   const dec = new Map<string, number>();
-  unsynced.forEach((s) => s.alloc.forEach((a) => dec.set(a.batch_id, (dec.get(a.batch_id) ?? 0) + a.qty)));
+  const custodyDec = new Map<string, number>();
+  unsynced.forEach((s) => s.alloc.forEach((a) => {
+    dec.set(a.batch_id, (dec.get(a.batch_id) ?? 0) + a.qty);
+    if ((a.custody_qty ?? 0) > 0) custodyDec.set(a.batch_id, (custodyDec.get(a.batch_id) ?? 0) + (a.custody_qty ?? 0));
+  }));
   batches = batches.map((b) => (dec.has(b.id) ? { ...b, quantity_remaining: Math.max(0, b.quantity_remaining - dec.get(b.id)!) } : b));
+  custody = custody.map((row) => {
+    const used = custodyDec.get(row.batch_id) ?? 0;
+    return used ? { ...row, total_held: Math.max(0, row.total_held - used), my_held: Math.max(0, row.my_held - used) } : row;
+  });
   // stock receipts entered on this device that have not reached the server yet are still counted
   const waitingReceipts = (await db.outbox.toArray()).filter((o) => o.type === 'receipt.create');
   for (const o of waitingReceipts) batches = applyReceiptToBatches(batches, o.payload.receipt);
   const branches = await fetchAll<any>((f, t) => supabase.from('branches').select('id,code,name').range(f, t));
-  await db.transaction('rw', db.drugs, db.batches, db.branches, async () => {
+  const snapshotAt = new Date().toISOString();
+  await db.transaction('rw', db.drugs, db.batches, db.branches, db.custody, db.meta, async () => {
     await db.drugs.clear();
     await db.drugs.bulkPut(drugs);
     await db.batches.clear();
     await db.batches.bulkPut(batches);
     await db.branches.clear();
     await db.branches.bulkPut(branches);
+    await db.custody.clear();
+    if (custody.length) await db.custody.bulkPut(custody);
+    await db.meta.put({ key: 'custody_snapshot_at', value: branchId ? snapshotAt : null });
+    await db.meta.put({ key: 'catalog_at', value: snapshotAt });
   });
-  await setMeta('catalog_at', new Date().toISOString());
 }
 
 export async function pullSettings() {
@@ -206,23 +223,35 @@ export interface NewSaleInput {
 /** Writes the sale and deducts local stock atomically. Works fully offline. */
 export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
   const local_ref = await nextLocalRef();
-  return db.transaction('rw', db.batches, db.pending_sales, async () => {
+  if (!input.cashier_id) throw new Error('The signed-in staff identity is required to use staff stock custody.');
+  return db.transaction('rw', db.batches, db.custody, db.pending_sales, db.meta, async () => {
+    const snapshot = await db.meta.get('custody_snapshot_at');
+    if (!snapshot?.value) {
+      throw new Error('Stock custody has not been synchronised on this device yet. Connect and sync before making an offline sale.');
+    }
     const batches = await db.batches.toArray();
+    const custody = await db.custody.toArray();
+    const byId = new Map(batches.map((batch) => [batch.id, { ...batch }]));
     const alloc: PendingSale['alloc'] = [];
-    for (const it of input.items) {
-      const a = allocateFEFO(batches, it.drug_id, it.quantity);
-      const got = a.reduce((s, x) => s + x.qty, 0);
-      if (got < it.quantity) throw new Error(`Not enough in-date stock for ${it.name} (have ${got}).`);
-      for (const x of a) {
-        const b = batches.find((y) => y.id === x.batch_id)!;
-        b.quantity_remaining -= x.qty; // keep in-memory copy right for the next line item
-        alloc.push(x);
+
+    for (const item of input.items) {
+      const lines = allocateFEFOWithCustody(batches, custody, item.drug_id, item.quantity);
+      const obtained = lines.reduce((sum, line) => sum + line.qty, 0);
+      if (obtained < item.quantity) {
+        const available = availableToStaffForDrug(batches, custody, item.drug_id);
+        throw new Error(`Not enough sellable stock for ${item.name} (have ${available}).`);
+      }
+      for (const line of lines) {
+        const batch = byId.get(line.batch_id);
+        if (!batch) throw new Error('A selected stock batch is no longer available on this device.');
+        batch.quantity_remaining -= line.qty;
+        alloc.push({ batch_id: line.batch_id, qty: line.qty, custody_qty: line.custody_qty });
       }
     }
-    for (const x of alloc) {
-      const b = await db.batches.get(x.batch_id);
-      if (b) await db.batches.put({ ...b, quantity_remaining: b.quantity_remaining - x.qty });
-    }
+
+    await db.batches.bulkPut(Array.from(byId.values()));
+    await db.custody.bulkPut(custody);
+
     const services = input.services ?? [];
     const gross = input.items.reduce((s, i) => s + i.quantity * i.unit_price, 0) + services.reduce((s, v) => s + v.quantity * v.unit_price, 0);
     const lineDisc = input.items.reduce((s, i) => s + (i.discount ?? 0), 0) + services.reduce((s, v) => s + (v.discount ?? 0), 0);
