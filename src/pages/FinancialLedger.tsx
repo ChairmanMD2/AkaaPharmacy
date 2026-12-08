@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, RefreshCw, WalletCards } from 'lucide-react';
 import { supabase, errMsg } from '../lib/supabase';
 import { useAsync, useDebounced } from '../lib/hooks';
@@ -23,21 +23,22 @@ const label = (v: string) => v.replaceAll('_',' ').replace(/\b\w/g, c => c.toUpp
 export default function FinancialLedger() {
   const [from,setFrom]=useState(''); const [to,setTo]=useState('');
   const [type,setType]=useState(''); const [status,setStatus]=useState('');
-  const [branch,setBranch]=useState(''); const [staff,setStaff]=useState('');
+  const [branch,setBranch]=useState(''); const [staff,setStaff]=useState(''); const [offset,setOffset]=useState(0);
   const [q,setQ]=useState(''); const query=useDebounced(q,250); const staffId=useDebounced(staff,250);
   const branches=useAsync(async()=>{const {data,error}=await supabase.from('branches').select('id,name').order('name');if(error)throw error;return data??[];},[],{cacheKey:'financial.ledger.branches'});
   const staffList=useAsync(async()=>{const {data,error}=await supabase.from('profiles').select('id,full_name,email').neq('role','customer').order('full_name');if(error)throw error;return data??[];},[],{cacheKey:'financial.ledger.staff'});
+  useEffect(()=>{setOffset(0);},[from,to,type,status,branch,staffId,query]);
   const ledger=useAsync(async()=>{
     const {data,error}=await supabase.rpc('admin_financial_ledger',{
       p_from:from?new Date(from+'T00:00:00').toISOString():null,
       p_to:to?new Date(to+'T23:59:59.999').toISOString():null,
       p_branch:branch||null,p_type:type||null,p_status:status||null,p_staff:staffId.trim()||null,
-      p_query:query.trim()||null,p_limit:500,p_offset:0,
+      p_query:query.trim()||null,p_limit:500,p_offset:offset,
     });
     if(error) throw error;
     return (data??[]) as LedgerRow[];
-  },[from,to,type,status,branch,staffId,query],{cacheKey:'financial.ledger.'+[from,to,type,status,branch,staffId,query].join('|')});
-  const rows=ledger.data??[];
+  },[from,to,type,status,branch,staffId,query,offset],{cacheKey:'financial.ledger.'+[from,to,type,status,branch,staffId,query,offset].join('|')});
+  const rows=ledger.data??[]; const total=Number(rows[0]?.total_count??0);
   const summary=useMemo(()=>rows.reduce((a,r)=>{
     if(r.entry_type==='sale') a.sales+=Number(r.amount||0);
     if(r.entry_type==='payment'&&r.status==='verified') a.received+=Number(r.amount||0);
@@ -77,6 +78,10 @@ export default function FinancialLedger() {
     </Card>
     {ledger.loading&&!ledger.data?<Card className="p-6"><Spinner label="Loading financial ledger…"/></Card>:ledger.error?<Card className="p-4"><ErrorBox message={errMsg(ledger.error)} onRetry={ledger.reload}/></Card>:!rows.length?<Card className="p-8 text-center text-sm text-muted">No financial entries match these filters.</Card>:
       <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
+          <span>Showing {rows.length?offset+1:0}–{offset+rows.length} of {total.toLocaleString()} entries · Export downloads this page</span>
+          <div className="flex gap-2"><Button size="sm" disabled={offset===0||ledger.loading} onClick={()=>setOffset(Math.max(0,offset-500))}>Previous</Button><Button size="sm" disabled={offset+rows.length>=total||ledger.loading} onClick={()=>setOffset(offset+500)}>Next</Button></div>
+        </div>
         <Table head={['Date','Type / reference','Description','Staff / counterparty','Debit','Credit','Status']}>
           {rows.map(r=><tr key={r.event_id}>
             <Td className="whitespace-nowrap text-xs">{fmtDateTime(r.occurred_at)}</Td>
