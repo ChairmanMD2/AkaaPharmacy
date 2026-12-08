@@ -123,12 +123,12 @@ let appSource = await readFile(appPath, 'utf8');
 if (!appSource.includes("const StaffStock = lazy(() => import('./pages/StaffStock'));")) {
   const anchor = "const Inventory = lazy(() => import('./pages/Inventory'));";
   if (!appSource.includes(anchor)) throw new Error('Staff custody route patch: could not locate Inventory route import');
-  appSource = appSource.replace(anchor, anchor + "\\nconst StaffStock = lazy(() => import('./pages/StaffStock'));");
+  appSource = appSource.replace(anchor, anchor + "\nconst StaffStock = lazy(() => import('./pages/StaffStock'));");
 }
 if (!appSource.includes('path="staff-stock"')) {
   const anchor = '<Route path="inventory" element={<Guard feature="inventory"><Inventory /></Guard>} />';
   if (!appSource.includes(anchor)) throw new Error('Staff custody route patch: could not locate Inventory route');
-  appSource = appSource.replace(anchor, anchor + '\\n          <Route path="staff-stock" element={<Guard feature="stock_custody"><StaffStock /></Guard>} />');
+  appSource = appSource.replace(anchor, anchor + '\n          <Route path="staff-stock" element={<Guard feature="stock_custody"><StaffStock /></Guard>} />');
 }
 await writeFile(appPath, appSource);
 
@@ -142,7 +142,7 @@ if (!layoutSource.includes('PackageCheck')) {
 if (!layoutSource.includes("to: '/staff-stock'")) {
   const anchor = "{ to: '/inventory', label: 'Inventory', icon: Package, feature: 'inventory' },";
   if (!layoutSource.includes(anchor)) throw new Error('Staff custody navigation patch: could not locate Inventory navigation entry');
-  layoutSource = layoutSource.replace(anchor, anchor + "\\n  { to: '/staff-stock', label: 'Staff stock', icon: PackageCheck, feature: 'stock_custody' },");
+  layoutSource = layoutSource.replace(anchor, anchor + "\n  { to: '/staff-stock', label: 'Staff stock', icon: PackageCheck, feature: 'stock_custody' },");
 }
 await writeFile(layoutPath, layoutSource);
 
