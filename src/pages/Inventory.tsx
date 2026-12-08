@@ -175,6 +175,7 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
 // ───────────── batches ─────────────
 function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write: boolean; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
+  const custody = useLiveQuery(() => db.custody.toArray(), [], []);
   const list = useLiveQuery(() => db.batches.where('drug_id').equals(drug.id).toArray(), [drug.id], [] as Batch[]);
   const [adj, setAdj] = useState<Batch | null>(null);
   const [delta, setDelta] = useState('');
