@@ -5,6 +5,7 @@ import { db } from '../../lib/db';
 import { errMsg, supabase } from '../../lib/supabase';
 import { useAsync } from '../../lib/hooks';
 import { useAuth } from '../../lib/auth';
+import { can } from '../../lib/permissions';
 import { availableFromBatches } from '../../lib/sync';
 import { daysUntil, fmtDate, fmtDateTime, todayISO } from '../../lib/format';
 import { PAY_LABEL, type PayMethod } from '../../lib/types';
@@ -110,7 +111,7 @@ const hhmm = (t: string) => t.slice(0, 5);
 export function WorkShiftReport() {
   const { profile } = useAuth();
   const toast = useToast();
-  const isAdmin = profile?.role === 'admin';
+  const canManageShifts = can(profile?.role, 'shifts_manage', profile?.permission_keys);
   const shifts = useAsync(async () => {
     const { data, error } = await supabase.from('work_shifts').select('*').eq('is_active', true).order('start_time');
     if (error) throw error;
@@ -184,7 +185,7 @@ export function WorkShiftReport() {
 
   return (
     <>
-      {isAdmin && (
+      {canManageShifts && (
         <Card className="mb-4 p-4">
           <h3 className="mb-1 text-sm font-semibold">Working shifts</h3>
           <p className="mb-3 text-xs text-muted">Name the time ranges your pharmacy works in (for example Morning 08:00–16:00, Night 20:00–08:00). Shift reports then total everything sold inside that window. A shift that ends earlier than it starts runs past midnight.</p>
@@ -215,10 +216,11 @@ export function WorkShiftReport() {
           </>
         )}
       </Card>
-      {mode === 'shift' && !shift ? <Card className="p-6 text-center text-sm text-muted">{isAdmin ? 'Add a working shift above to get shift reports.' : 'The administrator has not defined any working shifts yet.'}</Card> : (
+      {mode === 'shift' && !shift ? <Card className="p-6 text-center text-sm text-muted">{canManageShifts ? 'Add a working shift above to get shift reports.' : 'The administrator has not defined any working shifts yet.'}</Card> : (
         <div className="space-y-4">
           <ReportView title={mode === 'shift' ? `${shift?.name} shift report` : 'Report for the selected period'} subtitle={mode === 'shift' ? `${shift?.name} ${hhmm(shift!.start_time)}–${hhmm(shift!.end_time)}, ${fmtDate(d0)}${d1 !== d0 ? ` to ${fmtDate(d1)}` : ''}` : period(from, to)} filename="shift-report" grid={grid} loading={r.loading} error={r.error} />
-          <ReportView title="Sales by staff in this window" filename="shift-staff" grid={staffGrid} />
+          {(profile?.role === 'admin' || profile?.permission_keys?.includes('reports') || profile?.permission_keys?.includes('sales_reports_all') || profile?.permission_keys?.includes('users_performance')) &&
+            <ReportView title="Sales by staff in this window" filename="shift-staff" grid={staffGrid} />}
         </div>
       )}
     </>

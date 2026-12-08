@@ -27,6 +27,10 @@ export default function Inventory() {
   const toast = useToast();
   const online = useOnline();
   const write = can(profile?.role, 'inventory_write', profile?.permission_keys);
+  const permissionKeys = profile?.permission_keys;
+  const canBasicAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_basic') || permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
+  const canFullAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
+  const canExpiredWriteoff = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('expired_remove') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
   const drugs = useLiveQuery(() => db.drugs.toArray(), []);
   const batches = useLiveQuery(() => db.batches.toArray(), []);
   const custody = useLiveQuery(() => db.custody.toArray(), [], []);
@@ -117,7 +121,7 @@ export default function Inventory() {
         {shown.length > 300 && <p className="border-t border-line p-3 text-center text-xs text-muted">Showing the first 300 of {shown.length}. Refine your search.</p>}
       </Card>
       {edit && <DrugModal drug={edit} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
-      {batchesOf && <BatchesDrawer drug={batchesOf} write={write} onClose={() => setBatchesOf(null)} onChanged={() => pullCatalog(profile?.branch_id ?? null)} />}
+      {batchesOf && <BatchesDrawer drug={batchesOf} canBasicAdjust={canBasicAdjust} canFullAdjust={canFullAdjust} canExpiredWriteoff={canExpiredWriteoff} onClose={() => setBatchesOf(null)} onChanged={() => pullCatalog(profile?.branch_id ?? null)} />}
       {importing && <ImportModal branch={profile?.branch_id ?? null} onClose={() => setImporting(false)} onDone={() => pullCatalog(profile?.branch_id ?? null)} />}
     </>
   );
@@ -173,7 +177,7 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
 }
 
 // ───────────── batches ─────────────
-function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write: boolean; onClose: () => void; onChanged: () => void }) {
+function BatchesDrawer({ drug, canBasicAdjust, canFullAdjust, canExpiredWriteoff, onClose, onChanged }: { drug: Drug; canBasicAdjust: boolean; canFullAdjust: boolean; canExpiredWriteoff: boolean; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
   const custody = useLiveQuery(() => db.custody.toArray(), [], []);
   const list = useLiveQuery(() => db.batches.where('drug_id').equals(drug.id).toArray(), [drug.id], [] as Batch[]);
@@ -204,7 +208,8 @@ function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write:
                 <div className="flex items-center gap-2">
                   {days < 0 ? <Badge tone="bad">Expired</Badge> : days <= 90 ? <Badge tone="warn">{days} days</Badge> : null}
                   <span className="w-14 text-right font-semibold tnum">{num(availableToCentral(b, custody ?? []))}</span>
-                  {write && <Button size="sm" onClick={() => { setAdj(b); setType(days < 0 ? 'expired_writeoff' : 'adjustment'); setDelta(days < 0 ? String(-b.quantity_remaining) : ''); }}>Adjust</Button>}
+                  {((days < 0 && canExpiredWriteoff) || (days >= 0 && canBasicAdjust)) &&
+                    <Button size="sm" onClick={() => { setAdj(b); setType(days < 0 && canExpiredWriteoff ? 'expired_writeoff' : 'adjustment'); setDelta(days < 0 && canExpiredWriteoff ? String(-b.quantity_remaining) : ''); }}>Adjust</Button>}
                 </div>
               </li>
             );
@@ -215,7 +220,11 @@ function BatchesDrawer({ drug, write, onClose, onChanged }: { drug: Drug; write:
         <Modal title={`Adjust batch ${adj.batch_number}`} onClose={() => setAdj(null)} footer={<><Button onClick={() => setAdj(null)}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}>Save adjustment</Button></>}>
           <p className="mb-3 text-sm text-muted">Physical on-hand: {adj.quantity_remaining}; available centrally: {availableToCentral(adj, custody ?? [])}. Assigned and reserved quantities are protected by the server. Every adjustment is recorded in the stock ledger with your name.</p>
           <div className="grid gap-3">
-            <Field label="Type"><Select value={type} onChange={(e) => setType(e.target.value)}><option value="adjustment">Stock-take correction</option><option value="expired_writeoff">Expired / damaged write-off</option><option value="return">Return to stock</option></Select></Field>
+            <Field label="Type"><Select value={type} onChange={(e) => setType(e.target.value)}>
+              {(canBasicAdjust || canFullAdjust) && <option value="adjustment">Stock-take correction</option>}
+              {canExpiredWriteoff && <option value="expired_writeoff">Expired / damaged write-off</option>}
+              {canFullAdjust && <option value="return">Return to stock</option>}
+            </Select></Field>
             <Field label="Change in quantity" hint="Negative removes stock, positive adds."><Input value={delta} inputMode="numeric" onChange={(e) => setDelta(e.target.value.replace(/[^\d-]/g, ''))} /></Field>
             <Field label="Reason *"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           </div>
