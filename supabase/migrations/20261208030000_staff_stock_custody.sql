@@ -1246,3 +1246,75 @@ $function$;
 revoke all on function public.manager_recall_staff_stock(uuid,jsonb,text) from public,anon;
 grant execute on function public.manager_recall_staff_stock(uuid,jsonb,text) to authenticated;
 
+
+create or replace function public.writeoff_staff_stock_custody(
+  p_staff uuid,p_batch uuid,p_quantity integer,p_reason text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  me public.profiles;
+  target public.profiles;
+  b public.drug_batches;
+  balance integer;
+  pending_return integer;
+  available integer;
+  movement_id uuid;
+begin
+  me := public.assert_staff_permission('stock_custody_manage');
+  if p_quantity is null or p_quantity<1 then raise exception 'Write-off quantity must be a positive whole number'; end if;
+  if nullif(trim(p_reason),'') is null then raise exception 'A reason is required for a custody write-off'; end if;
+  select * into target from public.profiles where id=p_staff;
+  if not found then raise exception 'Staff member not found'; end if;
+  if me.role<>'admin' and target.branch_id is distinct from me.branch_id then
+    raise exception 'You can write off staff stock only within your branch' using errcode='42501';
+  end if;
+
+  select * into b from public.drug_batches where id=p_batch for update;
+  if not found or b.branch_id is distinct from target.branch_id then
+    raise exception 'The batch does not belong to the staff member branch';
+  end if;
+
+  select coalesce(sum(m.quantity_delta),0)::integer
+    into balance
+  from public.staff_stock_movements m
+  where m.staff_id=p_staff and m.batch_id=p_batch;
+  select coalesce(sum(i.quantity),0)::integer
+    into pending_return
+  from public.staff_stock_return_items i
+  join public.staff_stock_returns r on r.id=i.return_id
+  where r.staff_id=p_staff and r.status='pending' and i.batch_id=p_batch;
+  available := greatest(0,balance-pending_return);
+  if available<p_quantity then
+    raise exception 'Only % unit(s) can be written off; % are committed to pending return requests',
+      available,pending_return;
+  end if;
+
+  insert into public.staff_stock_movements(
+    branch_id,staff_id,batch_id,drug_id,movement_type,quantity_delta,note,actor_id
+  ) values (
+    b.branch_id,p_staff,p_batch,b.drug_id,'adjustment',-p_quantity,
+    'STAFF CUSTODY WRITE-OFF: '||left(trim(p_reason),450),me.id
+  ) returning id into movement_id;
+
+  update public.drug_batches
+  set quantity_remaining=quantity_remaining-p_quantity
+  where id=p_batch;
+
+  insert into public.stock_movements(
+    drug_id,batch_id,branch_id,movement_type,quantity,ref_type,ref_id,note
+  ) values (
+    b.drug_id,b.id,b.branch_id,'adjustment',-p_quantity,'staff_stock_writeoff',movement_id,
+    'Custody write-off for '||target.full_name||': '||left(trim(p_reason),400)
+  );
+
+  return movement_id;
+end
+$function$;
+
+revoke all on function public.writeoff_staff_stock_custody(uuid,uuid,integer,text) from public,anon;
+grant execute on function public.writeoff_staff_stock_custody(uuid,uuid,integer,text) to authenticated;
+
