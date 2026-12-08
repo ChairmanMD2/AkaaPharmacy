@@ -1,4 +1,5 @@
 import type { Batch } from './types';
+import { todayISO } from './format';
 
 export interface StaffCustodySnapshot {
   batch_id: string;
@@ -45,7 +46,7 @@ export function availableToStaffForDrug(
   snapshots: StaffCustodySnapshot[],
   drugId: string,
 ): number {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   return batches
     .filter((batch) => batch.drug_id === drugId && batch.expiry_date >= today)
     .reduce((sum, batch) => sum + availableToStaff(batch, snapshots), 0);
