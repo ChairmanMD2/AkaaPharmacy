@@ -5,7 +5,8 @@ import { Clock3, Minus, PauseCircle, Plus, Printer, ShieldAlert, Trash2, X, Scan
 import { db } from '../lib/db';
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
-import { availableFromBatches, saveSaleLocal, syncAll } from '../lib/sync';
+import { saveSaleLocal, syncAll } from '../lib/sync';
+import { availableToStaff, availableToStaffForDrug } from '../lib/custody';
 import { daysUntil, money, num, todayISO } from '../lib/format';
 import type { Drug, PayMethod, PendingSale } from '../lib/types';
 import { PAY_LABEL } from '../lib/types';
@@ -45,6 +46,9 @@ export default function POS() {
   const toast = useToast();
   const drugs = useLiveQuery(() => db.drugs.toArray(), []);
   const batches = useLiveQuery(() => db.batches.toArray(), []);
+  const custody = useLiveQuery(() => db.custody.toArray(), [], []);
+  const custodyStamp = useLiveQuery(() => db.meta.get('custody_snapshot_at'), [], null);
+  const custodyReady = !!custodyStamp?.value;
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 120);
   const [cart, setCart] = useState<Line[]>([]);
@@ -84,19 +88,19 @@ export default function POS() {
 
   const avail = useMemo(() => {
     const m = new Map<string, number>();
-    (drugs ?? []).forEach((d) => m.set(d.id, availableFromBatches(batches ?? [], d.id)));
+    (drugs ?? []).forEach((d) => m.set(d.id, availableToStaffForDrug(batches ?? [], custody ?? [], d.id)));
     return m;
-  }, [drugs, batches]);
+  }, [drugs, batches, custody]);
   const nearest = useMemo(() => {
     const m = new Map<string, string>();
     const t = todayISO();
     (batches ?? []).forEach((b) => {
-      if (b.expiry_date < t || b.quantity_remaining - b.quantity_reserved <= 0) return;
+      if (b.expiry_date < t || availableToStaff(b, custody ?? []) <= 0) return;
       const cur = m.get(b.drug_id);
       if (!cur || b.expiry_date < cur) m.set(b.drug_id, b.expiry_date);
     });
     return m;
-  }, [batches]);
+  }, [batches, custody]);
 
   const results = useMemo(() => {
     const s = dq.trim().toLowerCase();
@@ -200,7 +204,7 @@ export default function POS() {
     p.lines.forEach((l) => {
       const d = drugs.find((x) => x.id === l.drug_id);
       if (!d) return;
-      const have = availableFromBatches(batches, d.id);
+      const have = avail.get(d.id) ?? 0;
       const qty = Math.min(l.qty, have);
       if (qty < 1) { short.push(d.name); return; }
       if (qty < l.qty) short.push(`${d.name} (only ${have})`);
@@ -226,7 +230,7 @@ export default function POS() {
     h.lines.forEach((l) => {
       const d = (drugs ?? []).find((x) => x.id === l.drug_id);
       if (!d) return;
-      const qty = Math.min(l.qty, availableFromBatches(batches ?? [], d.id));
+      const qty = Math.min(l.qty, avail.get(d.id) ?? 0);
       if (qty > 0) lines.push({ drug: d, qty, price: l.price, d: l.d ?? noDisc() });
     });
     await putHeld((await getHeld()).filter((x) => x.id !== h.id));
@@ -239,6 +243,7 @@ export default function POS() {
 
   const validate = (): string | null => {
     if (!hasLines) return 'Add at least one item or service.';
+    if (!custodyReady) return 'Staff stock balances have not synced on this device yet. Connect to the internet and sync before making a sale.';
     if (discProblem) return discProblem;
     if (needRef && !receiptRef.trim()) return 'Enter the receipt number first (the number on the receipt book or invoice).';
     if (!profile?.branch_id) return 'Your account has no branch assigned. Ask an administrator.';
@@ -349,12 +354,14 @@ export default function POS() {
     return () => window.removeEventListener('keydown', h);
   });
 
-  if (!drugs || !batches) return <Spinner label="Loading stock…" />;
+  if (!drugs || !batches || custodyStamp === null) return <Spinner label="Loading stock…" />;
 
   return (
     <div className="grid gap-4 pb-20 lg:grid-cols-[1fr_400px] lg:pb-0">
       <div className="min-w-0">
-        <div className="mb-3 flex items-center gap-2">
+        {!custodyReady && <Card className="mb-3 border border-warn p-3 text-sm text-warn">Connect and sync stock custody before making a sale. This ensures the till excludes stock already issued to other staff.</Card>}
+      {custodyReady && <p className="mb-3 text-xs text-muted">Stock issued to you is included in your sellable balance. Stock issued to other staff is excluded from this till.</p>}
+      <div className="mb-3 flex items-center gap-2">
           <SearchInput inputRef={searchRef} onKeyDown={onScan} value={q} onChange={setQ} placeholder="Search name, generic or scan barcode…  (F2)" className="flex-1" />
           <CameraButton onCode={scanned} label="Camera" />
           <span className="hidden items-center gap-1 text-xs text-muted sm:flex"><ScanBarcode size={16} />Scanner ready</span>
