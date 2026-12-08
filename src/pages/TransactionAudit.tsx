@@ -27,7 +27,7 @@ export default function TransactionAudit(){
   <PageHeader title="Transaction audit" subtitle="Follow an order from placement through payment, pharmacy review, fulfilment, delivery, commission and customer feedback"/>
   <Card className="mb-4 p-4">
    <label className="mb-2 block text-sm font-semibold">Find an order by receipt / order number</label>
-   <SearchInput value={search} onChange={v=>{setSearch(v);setSelected(null);}} placeholder="Enter AP receipt number or order ID…" className="w-full"/>
+   <SearchInput value={search} onChange={v=>{setSearch(v);setSelected(null);}} placeholder="Enter the AP order / receipt number…" className="w-full"/>
    {matches.loading&&<Spinner label="Searching orders…"/>}
    {matches.error&&<ErrorBox message={errMsg(matches.error)} onRetry={matches.reload}/>}
    {query.trim()&&matches.data&&<div className="mt-3 divide-y divide-line rounded-lg border border-line">
