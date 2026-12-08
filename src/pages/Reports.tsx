@@ -105,7 +105,7 @@ export default function Reports() {
   const keys = profile?.permission_keys ?? [];
   const admin = profile?.role === 'admin';
   const has = (key: string) => admin || keys.includes(key);
-  const allReports = has('reports') || (keys.length === 0 && profile?.role === 'pharmacist');
+  const allReports = has('reports') || (!profile?.permission_keys && profile?.role === 'pharmacist');
   const reportTabs = [
     { id: 'sales' as Tab, label: 'Sales performance', show: allReports || has('sales_reports_all') || has('sales_reports_own') },
     { id: 'staff' as Tab, label: 'Staff performance', show: allReports || has('sales_reports_all') || has('users_performance') },
