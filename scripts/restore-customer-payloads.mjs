@@ -92,14 +92,14 @@ if (!dbSource.includes("custody!: Table<StaffCustodySnapshot, string>;")) {
     );
   }
   dbSource = dbSource.replace(
-    /  customer_orders!: Table<CustomerDraft, string>;\\r?\\n/,
-    "  customer_orders!: Table<CustomerDraft, string>;\\n  custody!: Table<StaffCustodySnapshot, string>;\\n",
+    /  customer_orders!: Table<CustomerDraft, string>;\r?\n/,
+    "  customer_orders!: Table<CustomerDraft, string>;\n  custody!: Table<StaffCustodySnapshot, string>;\n",
   );
   if (!dbSource.includes("custody!: Table<StaffCustodySnapshot, string>;")) {
     throw new Error('Staff custody Dexie patch: could not locate customer_orders table declaration');
   }
   if (!dbSource.includes("this.version(5).stores({")) {
-    const constructorEnd = dbSource.lastIndexOf('\\n  }\\n}');
+    const constructorEnd = dbSource.lastIndexOf('\n  }\n}');
     if (constructorEnd < 0) throw new Error('Staff custody Dexie patch: could not locate AppDB constructor end');
     const versionFive = `
     this.version(5).stores({
