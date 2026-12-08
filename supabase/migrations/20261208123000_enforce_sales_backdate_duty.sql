@@ -35,6 +35,33 @@ $replacement$
     raise exception 'Could not add the sales_backdate permission guard';
   end if;
 
+  rewritten := replace(
+    rewritten,
+    'update public.sales set needs_review=v_review,review_note=nullif(trim(v_note),'''') where id=v_id;',
+    $audit$
+update public.sales set needs_review=v_review,review_note=nullif(trim(v_note),'') where id=v_id;
+  if coalesce(nullif(p_sale->>'backdate_requested','')::boolean,false) then
+    insert into public.audit_log(actor,action,table_name,record_id,old_data,new_data)
+    values(
+      v_me.id,
+      'backdate_sale',
+      'sales',
+      v_id::text,
+      null,
+      jsonb_build_object(
+        'sold_at',(p_sale->>'sold_at')::timestamptz,
+        'authorised_duty','sales_backdate',
+        'recorded_at',now()
+      )
+    );
+  end if;
+$audit$
+  );
+
+  if position('backdate_sale' in rewritten) = 0 then
+    raise exception 'Could not add the explicit backdated-sale audit event';
+  end if;
+
   execute rewritten;
 end
 $migration$;
