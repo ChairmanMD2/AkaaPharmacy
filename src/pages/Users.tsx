@@ -439,8 +439,8 @@ function JobRoleEditor({ role, roles, busy, onClose, onSave }: {
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} disabled={!f.title.trim() || loading} onClick={() => onSave(f)}>Save title and duties</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Job title *"><Input autoFocus maxLength={80} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-        <Field label="Application access family" hint={lockedAdmin ? 'Unrestricted administrator access is protected.' : 'This selects the underlying server authorization family.'}>
-          <Select value={f.base_role} disabled={lockedAdmin} onChange={(e) => changeBaseRole(e.target.value as Role)}>
+        <Field label="Application access family" hint={lockedAdmin ? 'Unrestricted administrator access is protected.' : role.staff_count > 0 ? 'Reassign staff before changing this title’s access family.' : 'This selects the underlying server authorization family.'}>
+          <Select value={f.base_role} disabled={lockedAdmin || role.staff_count > 0} onChange={(e) => changeBaseRole(e.target.value as Role)}>
             {lockedAdmin && <option value="admin">Administrator</option>}
             <option value="pharmacist">Pharmacist</option><option value="cashier">Cashier / sales</option>
             <option value="inventory_officer">Inventory officer</option><option value="courier">Courier company</option><option value="rider">Rider</option>
@@ -454,7 +454,7 @@ function JobRoleEditor({ role, roles, busy, onClose, onSave }: {
         <p className="mt-1 text-xs text-muted">These defaults are applied when a staff account has no individual override. You can still change any person's duties independently in the Users list.</p>
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
           <input aria-label="Search duties" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search duties…" className="h-10 min-w-44 flex-1 rounded-lg border border-line bg-surface px-3 text-sm" />
-          <Button size="sm" onClick={() => setF((x) => ({ ...x, permissions: catalog.map((p) => p.permission_key) }))} disabled={busy || loading || lockedAdmin}>Select all</Button>
+          <Button size="sm" onClick={() => setF((x) => ({ ...x, permissions: catalog.filter((p) => !['users','settings','system'].includes(p.permission_key)).map((p) => p.permission_key) }))} disabled={busy || loading || lockedAdmin}>Select all</Button>
           <Button size="sm" variant="secondary" onClick={() => setF((x) => ({ ...x, permissions: [] }))} disabled={busy || lockedAdmin}>Clear all</Button>
         </div>
         {lockedAdmin && <p className="mt-2 text-xs text-warn">Administrator job titles keep full access. Their duties cannot be reduced in this editor.</p>}
@@ -466,8 +466,8 @@ function JobRoleEditor({ role, roles, busy, onClose, onSave }: {
                 <div className="space-y-2">
                   {list.map((p) => (
                     <label key={p.permission_key} className="flex cursor-pointer items-start gap-2 text-sm">
-                      <input type="checkbox" className="mt-0.5 accent-[var(--brand)]" checked={lockedAdmin || f.permissions.includes(p.permission_key)} disabled={lockedAdmin || busy} onChange={(e) => toggle(p.permission_key,e.target.checked)} />
-                      <span><span className="font-medium">{p.label}{p.sensitive && <span className="ml-1 text-[10px] text-warn">Sensitive</span>}</span><span className="block text-xs text-muted">{p.description}</span></span>
+                      <input type="checkbox" className="mt-0.5 accent-[var(--brand)]" checked={lockedAdmin || f.permissions.includes(p.permission_key)} disabled={lockedAdmin || busy || ['users','settings','system'].includes(p.permission_key)} onChange={(e) => toggle(p.permission_key,e.target.checked)} />
+                      <span><span className="font-medium">{p.label}{p.sensitive && <span className="ml-1 text-[10px] text-warn">Sensitive</span>}{!lockedAdmin && ['users','settings','system'].includes(p.permission_key) && <span className="ml-1 text-[10px] text-warn">Administrator only</span>}</span><span className="block text-xs text-muted">{p.description}</span></span>
                     </label>
                   ))}
                 </div>
