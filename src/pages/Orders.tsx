@@ -179,6 +179,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const verified = pays.filter((p) => p.status === 'verified').reduce((s, p) => s + Number(p.amount), 0);
   const job = (o.delivery_jobs ?? []).find((j: any) => ['assigned', 'picked_up', 'in_transit'].includes(j.status)) ?? (o.delivery_jobs ?? [])[0];
   const canVerifyPayments = can(profile?.role, 'verify_payment', profile?.permission_keys);
+  const paystackAutoOrder = o.channel === 'online' && o.customer_payment_method === 'paystack';
   const canHandleRx = can(profile?.role, 'orders_review', profile?.permission_keys);
   const canReviewRx = canHandleRx && (profile?.role === 'admin' || profile?.role === 'pharmacist');
   const canFulfilOrders = can(profile?.role, 'orders', profile?.permission_keys);
@@ -197,7 +198,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const viewRx = (path: string) => setRxPath(path);
 
   const actions: React.ReactNode[] = [];
-  if (o.status === 'placed' && canVerifyPayments) {
+  if (o.status === 'placed' && canVerifyPayments && !paystackAutoOrder) {
     actions.push(<Button key="pay" onClick={() => setModal('pay')}>Record payment</Button>);
     actions.push(<Button key="conf" variant="primary" onClick={() => act(() => rpc('order_confirm_payment', { p_order: o.id }), 'Payment confirmed.')}>{o.payment_mode === 'cod' ? 'Accept (cash on delivery)' : 'Confirm payment'}</Button>);
   }
