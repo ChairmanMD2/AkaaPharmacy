@@ -28,6 +28,8 @@ export default function Inventory() {
   const online = useOnline();
   const write = can(profile?.role, 'inventory_write', profile?.permission_keys);
   const permissionKeys = profile?.permission_keys;
+  const canRestrictedEdit = profile?.role === 'admin' || !!permissionKeys?.includes('items_edit_restricted');
+  const canEditProduct = write || canRestrictedEdit;
   const canBasicAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_basic') || permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
   const canFullAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
   const canExpiredWriteoff = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('expired_remove') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
@@ -112,7 +114,7 @@ export default function Inventory() {
                 </div></Td>
                 <Td><div className="flex justify-end gap-1">
                   <Button size="sm" onClick={() => setBatchesOf(d)}><Layers size={14} />Batches</Button>
-                  {write && <Button size="sm" onClick={() => !needOnline() && setEdit(d)}><Pencil size={14} /></Button>}
+                  {canEditProduct && <Button size="sm" title={write ? 'Edit product' : 'Edit product details (name and stock quantity are protected)'} onClick={() => !needOnline() && setEdit(d)}><Pencil size={14} /></Button>}
                 </div></Td>
               </tr>
             ))}
@@ -120,7 +122,7 @@ export default function Inventory() {
         )}
         {shown.length > 300 && <p className="border-t border-line p-3 text-center text-xs text-muted">Showing the first 300 of {shown.length}. Refine your search.</p>}
       </Card>
-      {edit && <DrugModal drug={edit} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
+      {edit && <DrugModal drug={edit} allowNameEdit={write} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
       {batchesOf && <BatchesDrawer drug={batchesOf} canBasicAdjust={canBasicAdjust} canFullAdjust={canFullAdjust} canExpiredWriteoff={canExpiredWriteoff} onClose={() => setBatchesOf(null)} onChanged={() => pullCatalog(profile?.branch_id ?? null)} />}
       {importing && <ImportModal branch={profile?.branch_id ?? null} onClose={() => setImporting(false)} onDone={() => pullCatalog(profile?.branch_id ?? null)} />}
     </>
@@ -128,7 +130,7 @@ export default function Inventory() {
 }
 
 // ───────────── add / edit product ─────────────
-function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: () => void; onSaved: () => void }) {
+function DrugModal({ drug, allowNameEdit, onClose, onSaved }: { drug: Partial<Drug>; allowNameEdit: boolean; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({
     name: drug.name ?? '', generic_name: drug.generic_name ?? '', category: drug.category ?? '', nafdac_number: drug.nafdac_number ?? '',
@@ -140,6 +142,7 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
 
 
   const save = async () => {
+    if (!drug.id && !allowNameEdit) return toast('This duty only allows editing an existing item; it cannot add products.', 'error');
     if (!f.name.trim()) return toast('Product name is required.', 'error');
     if (!(Number(f.selling_price) >= 0) || f.selling_price === '') return toast('Enter a selling price.', 'error');
     setBusy(true);
@@ -157,9 +160,9 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
   };
 
   return (
-    <Modal title={drug.id ? 'Edit product' : 'Add product'} onClose={onClose} wide footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>Save product</Button></>}>
+    <Modal title={drug.id ? (allowNameEdit ? 'Edit product' : 'Edit product details') : 'Add product'} onClose={onClose} wide footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>Save product</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Product name *" className="sm:col-span-2"><Input autoFocus value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Amoxicillin 500mg Capsules" /></Field>
+        <Field label="Product name *" hint={allowNameEdit ? undefined : 'Protected by your assigned duty. Ask an administrator to change the item name.'} className="sm:col-span-2"><Input autoFocus disabled={!allowNameEdit} value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Amoxicillin 500mg Capsules" /></Field>
         <Field label="Generic name"><Input value={f.generic_name} onChange={(e) => set('generic_name', e.target.value)} /></Field>
         <Field label="Category"><Input value={f.category} onChange={(e) => set('category', e.target.value)} placeholder="Antibiotics" /></Field>
         <Field label="NAFDAC number"><Input value={f.nafdac_number} onChange={(e) => set('nafdac_number', e.target.value)} /></Field>

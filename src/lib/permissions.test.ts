@@ -14,6 +14,11 @@ describe('delegated staff workspaces', () => {
     expect(can('cashier', 'inventory', ['expired_view'])).toBe(true);
   });
 
+  it('opens inventory for restricted item editors without granting full product administration', () => {
+    expect(can('cashier', 'inventory', ['items_edit_restricted'])).toBe(true);
+    expect(can('cashier', 'inventory_write', ['items_edit_restricted'])).toBe(false);
+  });
+
   it('does not turn an empty custom assignment into role-default access', () => {
     expect(can('cashier', 'reports', [])).toBe(false);
     expect(can('inventory_officer', 'inventory', [])).toBe(false);

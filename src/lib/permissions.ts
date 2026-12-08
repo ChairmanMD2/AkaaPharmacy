@@ -47,7 +47,7 @@ const REPORT_DUTIES = [
 const INVENTORY_DUTIES = [
   'inventory', 'inventory_write', 'receiving', 'inventory_reports', 'low_stock',
   'expired_view', 'expired_remove', 'stock_movement_basic', 'stock_movement_full',
-  'stock_movement_report', 'stock_custody', 'stock_custody_manage', 'store_issuing_voucher',
+  'stock_movement_report', 'items_edit_restricted', 'stock_custody', 'stock_custody_manage', 'store_issuing_voucher',
 ];
 
 /**
