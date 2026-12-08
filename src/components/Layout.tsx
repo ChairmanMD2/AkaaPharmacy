@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3, CloudOff, Cloud, Command, CreditCard, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
   Settings as Cog, ShoppingCart, Sun, Truck, Users, Wallet, ClipboardList, X, AlertTriangle, KeyRound, Coins, PackagePlus,
-  MapPinned, ServerCog, PauseCircle, PackageCheck, WalletCards,
+  MapPinned, ServerCog, PauseCircle, PackageCheck, WalletCards, FileClock,
 } from 'lucide-react';
 import { PasswordForm } from './PasswordForm';
 import { useAuth } from '../lib/auth';
@@ -38,6 +38,7 @@ const NAV: NavDef[] = [
   { to: '/expenses', label: 'Expenses', icon: Wallet, feature: 'expenses' },
   { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports' },
   { to: '/financial-ledger', label: 'Financial ledger', icon: WalletCards, feature: 'financial_ledger' },
+  { to: '/transaction-audit', label: 'Transaction flow audit', icon: FileClock, feature: 'history' },
   { to: '/audit', label: 'Audit trail', icon: ClipboardList, feature: 'history' },
   { to: '/users', label: 'Staff & duties', icon: Users, feature: 'users' },
   { to: '/system', label: 'System', icon: ServerCog, feature: 'system' },
