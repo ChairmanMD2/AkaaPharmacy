@@ -147,7 +147,7 @@ export default function Users() {
     });
     setDutyBusy(false);
     if (error) return toast(errMsg(error), 'error');
-    toast(managed ? 'Staff duties saved and added to the audit trail. They take effect when the staff member reloads or signs in again.' : 'The staff account now uses its role defaults. The change takes effect when they reload or sign in again.');
+    toast(managed ? 'Staff duties saved and audited. Connected staff sessions refresh their access automatically.' : 'Staff defaults restored and audited. Connected staff sessions refresh automatically.');
     setDutyFor(null);
     users.reload();
   };
@@ -161,11 +161,22 @@ export default function Users() {
 
   return (
     <>
-      <PageHeader title="Users" subtitle="Staff, customer accounts, riders and couriers" actions={<div className="flex flex-wrap gap-2"><Button onClick={() => setRoleManager(true)}><ShieldCheck size={16} />Manage job titles</Button><Button variant="primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add user</Button></div>} />
+      <PageHeader title="Staff & roles" subtitle="Control job titles, individual screen access, duties, staff accounts and activation" actions={<div className="flex flex-wrap gap-2"><Button variant="primary" onClick={() => setRoleManager(true)}><ShieldCheck size={16} />Open role & duty manager</Button><Button onClick={() => setAdding(true)}><UserPlus size={16} />Add staff member</Button></div>} />
+      <Card className="mb-4 border-brand/30 bg-brandsoft/30 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0"><h2 className="font-semibold">Modular role and duty assignment</h2><p className="mt-1 max-w-3xl text-sm text-muted">Create or edit job-title templates, select the screens and actions each title can access, then override duties for any individual staff member. Changes are refreshed automatically for connected staff sessions.</p></div>
+          <Button variant="primary" onClick={() => setRoleManager(true)}><ShieldCheck size={16} />Manage job titles</Button>
+        </div>
+        <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
+          <div className="rounded-lg bg-surface p-2.5"><b>1. Job titles</b><span className="mt-1 block text-muted">Create, rename, deactivate or delete custom titles</span></div>
+          <div className="rounded-lg bg-surface p-2.5"><b>2. Default duties</b><span className="mt-1 block text-muted">Select all, clear all, or pick specific screens and actions</span></div>
+          <div className="rounded-lg bg-surface p-2.5"><b>3. Individual access</b><span className="mt-1 block text-muted">Override the defaults for each staff member</span></div>
+        </div>
+      </Card>
       {pendingCount > 0 && <Card className="mb-4 p-3 text-sm"><Badge tone="warn">{pendingCount} waiting for activation</Badge> <span className="text-muted">These accounts exist but cannot sign in to anything until you activate them (Edit).</span></Card>}
       <Card>
         {users.loading && !users.data ? <Spinner /> : users.error ? <ErrorBox message={users.error} onRetry={users.reload} /> : (
-          <Table head={['Name', 'Email', 'Role', 'Branch', 'Last sign-in', 'Status', '']}>
+          <Table head={['Name', 'Email', 'Job title', 'Branch', 'Last sign-in', 'Status', '']}>
             {users.data!.users.map((u) => (
               <tr key={u.id}>
                 <Td className="font-medium">{u.full_name || <span className="text-muted">(no name yet)</span>}{u.id === profile?.id && <span className="ml-1 text-xs text-muted">you</span>}<div className="text-xs font-normal text-muted">{u.phone ?? ''}</div></Td>
@@ -212,7 +223,7 @@ function SecretDialog({ email, password, created, role, onClose }: { email: stri
   const origin = window.location.origin;
   const rider = role === 'rider' || role === 'courier';
   const message = [
-    'AkaaPharmacy sign-in details',
+    'AKAA PHARMACY sign-in details',
     rider ? `Courier app: ${origin}/courier` : `Website: ${origin}`,
     `Email: ${email}`,
     `Temporary password: ${password}`,
