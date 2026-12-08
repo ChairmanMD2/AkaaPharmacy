@@ -894,30 +894,6 @@ end
 $function$;
 
 -- Keep branch physical on-hand quantities above reservations and all accepted/pending custody.
-create or replace function public.staff_stock_enforce_batch_floor()
-returns trigger
-language plpgsql
-security definer
-set search_path = ''
-as $function$
-declare held integer;
-begin
-  if new.quantity_remaining<new.quantity_reserved then
-    raise exception 'Batch quantity cannot fall below stock already reserved for orders';
-  end if;
-  held:=public.staff_stock_total_held(new.id);
-  if new.quantity_remaining<new.quantity_reserved+held then
-    raise exception 'Batch quantity cannot fall below reserved orders plus staff-held stock (% units)',new.quantity_reserved+held;
-  end if;
-  return new;
-end
-$function$;
-
-drop trigger if exists staff_stock_batch_floor on public.drug_batches;
-create trigger staff_stock_batch_floor
-before update of quantity_remaining,quantity_reserved on public.drug_batches
-for each row execute function public.staff_stock_enforce_batch_floor();
-
 insert into public.staff_permission_catalog(permission_key,module,label,description,sensitive,sort_order)
 values
   ('stock_custody','Inventory','View personal stock custody','View assigned stock, pending issues, and return requests',false,395),
