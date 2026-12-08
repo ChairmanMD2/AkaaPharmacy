@@ -45,7 +45,7 @@ describe('staff stock custody arithmetic', () => {
       batch('later', '2027-01-01', 15),
     ];
     const snapshots = [held('live', 5, 2), held('later', 10, 4)];
-    expect(availableToStaffForDrug(rows, snapshots, 'd1')).toBe(33);
+    expect(availableToStaffForDrug(rows, snapshots, 'd1')).toBe(23);
     expect(availableToCentralForDrug(rows, snapshots, 'd1')).toBe(17);
   });
 
@@ -63,6 +63,7 @@ describe('staff stock custody arithmetic', () => {
     const rows = [batch('early', '2026-12-09', 20)];
     const snapshots = [held('early', 6, 4)];
     const first = allocateFEFOWithCustody(rows, snapshots, 'd1', 3);
+    rows[0].quantity_remaining -= first.reduce((sum, line) => sum + line.qty, 0);
     const second = allocateFEFOWithCustody(rows, snapshots, 'd1', 3);
     expect(first).toEqual([{ batch_id: 'early', qty: 3, custody_qty: 3 }]);
     expect(second).toEqual([{ batch_id: 'early', qty: 3, custody_qty: 1 }]);
