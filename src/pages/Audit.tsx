@@ -11,6 +11,9 @@ const ACTION: Record<string, string> = {
   UPDATE: 'Updated',
   DELETE: 'Deleted',
   assign_staff_permissions: 'Assigned staff duties',
+  create_staff_job_role: 'Created staff job title',
+  update_staff_job_role: 'Updated staff job title',
+  delete_staff_job_role: 'Deleted staff job title',
   suspend_user: 'Suspended account',
   reactivate_user: 'Reactivated account',
   delete_user: 'Deleted account',
@@ -26,6 +29,9 @@ const TABLE: Record<string, string> = {
   profiles: 'Staff accounts',
   staff_permission_assignments: 'Staff duties',
   staff_permission_profiles: 'Duty profiles',
+  staff_job_roles: 'Staff job titles',
+  staff_job_role_permissions: 'Job-title duties',
+  paystack_transactions: 'Paystack transactions',
   sales: 'Sales',
   drugs: 'Products',
   drug_batches: 'Stock batches',
@@ -143,7 +149,7 @@ export default function Audit() {
               {actions.map((v) => <option key={v} value={v}>{ACTION[v] ?? v}</option>)}
             </Select>
           </Field>
-          <Field label="Staff member / actor"><input className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="Name, email or user ID" /></Field>
+          <Field label="Actor or assigned staff"><input className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="Actor, courier, rider, approver, name or ID" /></Field>
           <Field label="Record / order / transaction ID"><input className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm" value={record} onChange={(e) => setRecord(e.target.value)} placeholder="Full ID or part of ID" /></Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label="From"><input type="date" className="h-10 w-full rounded-lg border border-line bg-surface px-2 text-sm" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} /></Field>
