@@ -16,7 +16,7 @@ const COLS = 'id,order_id,status,recipient_name,recipient_phone,address,notes,it
 const ACTIVE = ['assigned', 'picked_up', 'in_transit'];
 
 /**
- * The rider's own app: opened at /courier and installable on the phone as "Akaa Courier".
+ * The rider's own app: opened at /courier and installable on the phone as "AKAA PHARMACY Courier".
  * Shows only the jobs assigned to this rider, shares live location while on the road, and records the customer's sign-off.
  */
 export default function Courier() {
@@ -29,12 +29,12 @@ export default function Courier() {
   const [share, setShare] = useState(true);
   const [installEvt, setInstallEvt] = useState<any>(null);
 
-  // Install as its own app ("Akaa Courier") rather than the full pharmacy app.
+  // Install as its own app ("AKAA PHARMACY Courier") rather than the full pharmacy app.
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     const old = link?.getAttribute('href') ?? null;
     link?.setAttribute('href', '/courier.webmanifest');
-    const prevTitle = document.title; document.title = 'Akaa Courier';
+    const prevTitle = document.title; document.title = 'AKAA PHARMACY Courier';
     const h = (e: Event) => { e.preventDefault(); setInstallEvt(e); };
     window.addEventListener('beforeinstallprompt', h);
     return () => { window.removeEventListener('beforeinstallprompt', h); if (old) link?.setAttribute('href', old); document.title = prevTitle; };
@@ -85,7 +85,7 @@ export default function Courier() {
   return (
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col bg-bg">
       <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-brand px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-white shadow">
-        <div><p className="text-base font-semibold leading-tight">Akaa Courier</p><p className="text-xs text-white/80">{profile?.full_name}</p></div>
+        <div><p className="text-base font-semibold leading-tight">AKAA PHARMACY Courier</p><p className="text-xs text-white/80">{profile?.full_name}</p></div>
         <div className="flex items-center gap-2">
           {!online && <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-1 text-xs"><WifiOff size={12} />Offline</span>}
           {installEvt && <Button size="sm" onClick={async () => { installEvt.prompt(); await installEvt.userChoice?.catch(() => null); setInstallEvt(null); }}><Download size={14} />Install</Button>}
