@@ -77,6 +77,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { alive = false; sub.subscription.unsubscribe(); };
   }, [loadProfile]);
 
+  // Keep delegated duties live: an administrator's role or permission change takes effect
+  // in an already-open staff app without requiring the employee to sign out.
+  useEffect(() => {
+    if (!session?.user?.id || !profile?.id) return;
+    const refresh = () => { void loadProfile(session); };
+    const channel = supabase.channel('staff-access-' + profile.id)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: 'id=eq.' + profile.id }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_permission_assignments', filter: 'user_id=eq.' + profile.id }, refresh);
+    if (profile.job_role_id) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: 'staff_job_role_permissions', filter: 'job_role_id=eq.' + profile.job_role_id }, refresh);
+    }
+    channel.subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [session, profile?.id, profile?.job_role_id, loadProfile]);
+
   // Sign-in goes through a server-side gate that counts wrong passwords (5 per email, 30 per network address, 15-minute lock).
   const signIn = useCallback(async (email: string, password: string) => {
     try {
