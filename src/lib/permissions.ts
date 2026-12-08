@@ -4,7 +4,7 @@ export type Feature =
   | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders' | 'history'
   | 'credit_accounts' | 'deliveries' | 'tracking' | 'wishlist' | 'shifts' | 'expenses' | 'expenses_review'
   | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage'
-  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher';
+  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher' | 'shifts_manage';
 
 const MAP: Record<Feature, Role[]> = {
   dashboard: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
@@ -20,6 +20,7 @@ const MAP: Record<Feature, Role[]> = {
   tracking: ['admin', 'pharmacist', 'inventory_officer'],
   wishlist: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
   shifts: ['admin', 'pharmacist', 'cashier'],
+  shifts_manage: ['admin', 'pharmacist'],
   expenses: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
   expenses_review: ['admin', 'pharmacist'],
   reports: ['admin', 'pharmacist'],
