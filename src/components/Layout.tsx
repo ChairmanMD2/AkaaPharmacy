@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3, CloudOff, Cloud, Command, CreditCard, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
   Settings as Cog, ShoppingCart, Sun, Truck, Users, Wallet, ClipboardList, X, AlertTriangle, KeyRound, Coins, PackagePlus,
-  MapPinned, ServerCog, PauseCircle, PackageCheck,
+  MapPinned, ServerCog, PauseCircle, PackageCheck, WalletCards,
 } from 'lucide-react';
 import { PasswordForm } from './PasswordForm';
 import { useAuth } from '../lib/auth';
@@ -37,8 +37,9 @@ const NAV: NavDef[] = [
   { to: '/shifts', label: 'Cash-up', icon: Coins, feature: 'shifts' },
   { to: '/expenses', label: 'Expenses', icon: Wallet, feature: 'expenses' },
   { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports' },
+  { to: '/financial-ledger', label: 'Financial ledger', icon: WalletCards, feature: 'financial_ledger' },
   { to: '/audit', label: 'Audit trail', icon: ClipboardList, feature: 'history' },
-  { to: '/users', label: 'Users', icon: Users, feature: 'users' },
+  { to: '/users', label: 'Staff & duties', icon: Users, feature: 'users' },
   { to: '/system', label: 'System', icon: ServerCog, feature: 'system' },
   { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings' },
   { to: '/wholesale', label: 'Wholesale & master stock', icon: PackagePlus, feature: 'wholesale' },
