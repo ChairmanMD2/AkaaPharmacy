@@ -29,6 +29,7 @@ const NAV: NavDef[] = [
   { to: '/receiving', label: 'Receiving', icon: PackagePlus, feature: 'receiving' },
   { to: '/sales', label: 'Sales', icon: Receipt, feature: 'sales' },
   { to: '/credit-accounts', label: 'Customer credit', icon: CreditCard, feature: 'credit_accounts' },
+  { to: '/customers', label: 'Customers', icon: Users, feature: 'customers_manage' },
   { to: '/orders', label: 'Orders', icon: ClipboardList, feature: 'orders' },
   { to: '/deliveries', label: 'Deliveries', icon: Truck, feature: 'deliveries' },
   { to: '/tracking', label: 'Live tracking', icon: MapPinned, feature: 'tracking' },
