@@ -13,6 +13,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const POS = lazy(() => import('./pages/POS'));
 const CreditAccounts = lazy(() => import('./pages/CreditAccounts'));
 const Inventory = lazy(() => import('./pages/Inventory'));
+const StaffStock = lazy(() => import('./pages/StaffStock'));
 const Receiving = lazy(() => import('./pages/Receiving'));
 const Sales = lazy(() => import('./pages/Sales'));
 const Orders = lazy(() => import('./pages/Orders'));
@@ -63,6 +64,7 @@ function Gate() {
           <Route index element={isCourier(profile.role) ? <Navigate to="/courier" replace /> : <Guard feature="dashboard"><Dashboard /></Guard>} />
           <Route path="pos" element={<Guard feature="pos"><POS /></Guard>} />
           <Route path="inventory" element={<Guard feature="inventory"><Inventory /></Guard>} />
+          <Route path="staff-stock" element={<Guard feature="stock_custody"><StaffStock /></Guard>} />
           <Route path="receiving" element={<Guard feature="receiving"><Receiving /></Guard>} />
           <Route path="sales" element={<Guard feature="sales"><Sales /></Guard>} />
           <Route path="credit-accounts" element={<Guard feature="credit_accounts"><CreditAccounts /></Guard>} />
