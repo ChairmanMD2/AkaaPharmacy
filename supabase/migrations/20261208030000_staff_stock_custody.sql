@@ -1185,3 +1185,75 @@ comment on function public.void_sale(uuid,text) is
   'Voids sale and restores stock to original staff custody where the sale consumed staff-held items; other units return to central stock.';
 comment on function public.process_return(uuid,jsonb,text,text,text,boolean) is
   'Customer returns restock the same batch and restore custody-sourced quantities to the original selling staff member.';
+
+create or replace function public.manager_recall_staff_stock(p_staff uuid,p_items jsonb,p_note text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $function$
+declare
+  me public.profiles;
+  target public.profiles;
+  h uuid:=gen_random_uuid();
+  x record;
+  b public.drug_batches;
+  available integer;
+begin
+  me:=public.assert_staff_permission('stock_custody_manage');
+  if nullif(trim(p_note),'') is null then raise exception 'Give a reason for the stock recall'; end if;
+  if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items)<1
+    or jsonb_array_length(p_items)>100 then
+    raise exception 'Choose between 1 and 100 batch lines';
+  end if;
+  select * into target from public.profiles where id=p_staff;
+  if not found or target.branch_id is null then raise exception 'The staff member or their branch could not be found'; end if;
+  if me.role<>'admin' and target.branch_id is distinct from me.branch_id then
+    raise exception 'You can recall stock only within your own branch' using errcode='42501';
+  end if;
+
+  insert into public.staff_stock_returns(
+    id,branch_id,staff_id,requested_by,status,note,resolution_note,resolved_by,resolved_at
+  ) values(
+    h,target.branch_id,target.id,me.id,'accepted',
+    'Manager recall: '||left(trim(p_note),450),left(trim(p_note),500),me.id,now()
+  );
+
+  for x in
+    select (e.value->>'batch_id')::uuid as batch_id,
+      sum((e.value->>'quantity')::integer)::integer as quantity
+    from jsonb_array_elements(p_items) e
+    group by (e.value->>'batch_id')::uuid
+  loop
+    if x.quantity is null or x.quantity<1 then raise exception 'Recall quantity must be a positive whole number'; end if;
+    select * into b from public.drug_batches where id=x.batch_id for update;
+    if not found or b.branch_id is distinct from target.branch_id then
+      raise exception 'A selected batch does not belong to the staff member branch';
+    end if;
+    select greatest(0,
+      coalesce((select sum(m.quantity_delta)::integer
+        from public.staff_stock_movements m where m.batch_id=b.id and m.staff_id=target.id),0)
+      - coalesce((select sum(i.quantity)::integer
+        from public.staff_stock_return_items i
+        join public.staff_stock_returns r on r.id=i.return_id
+        where i.batch_id=b.id and r.staff_id=target.id and r.status='pending'),0)
+    ) into available;
+    if available<x.quantity then
+      raise exception 'Only % returnable unit(s) of batch % remain with this staff member',available,b.batch_number;
+    end if;
+    insert into public.staff_stock_return_items(return_id,batch_id,drug_id,quantity)
+      values(h,b.id,b.drug_id,x.quantity);
+    insert into public.staff_stock_movements(
+      branch_id,staff_id,batch_id,drug_id,movement_type,quantity_delta,return_id,note,actor_id
+    ) values(
+      target.branch_id,target.id,b.id,b.drug_id,'return',-x.quantity,h,
+      'Manager-recalled stock: '||left(trim(p_note),400),me.id
+    );
+  end loop;
+  return h;
+end
+$function$;
+
+revoke all on function public.manager_recall_staff_stock(uuid,jsonb,text) from public,anon;
+grant execute on function public.manager_recall_staff_stock(uuid,jsonb,text) to authenticated;
+
