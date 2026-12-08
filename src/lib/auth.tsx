@@ -77,6 +77,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => { alive = false; sub.subscription.unsubscribe(); };
   }, [loadProfile]);
 
+  // Keep delegated access current without requiring staff to sign out or reload.
+  // Realtime updates are supplemented by focus/online refresh and a low-frequency
+  // poll so a changed job-title template still reaches staff if a table event is missed.
+  useEffect(() => {
+    const userId = session?.user?.id;
+    if (!userId) return;
+
+    let active = true;
+    let refreshing = false;
+    const refresh = async () => {
+      if (!active || refreshing || !navigator.onLine) return;
+      refreshing = true;
+      try { await loadProfile(session); } finally { refreshing = false; }
+    };
+    const channel = supabase.channel(`staff-access-${userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` }, () => { void refresh(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_permission_assignments', filter: `user_id=eq.${userId}` }, () => { void refresh(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_permission_profiles', filter: `user_id=eq.${userId}` }, () => { void refresh(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_job_role_permissions' }, () => { void refresh(); })
+      .subscribe();
+    const onFocus = () => { if (document.visibilityState === 'visible') void refresh(); };
+    const onOnline = () => { void refresh(); };
+    const timer = window.setInterval(() => { void refresh(); }, 30000);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onFocus);
+      void supabase.removeChannel(channel);
+    };
+  }, [session?.user?.id, loadProfile]);
+
   // Sign-in goes through a server-side gate that counts wrong passwords (5 per email, 30 per network address, 15-minute lock).
   const signIn = useCallback(async (email: string, password: string) => {
     try {
