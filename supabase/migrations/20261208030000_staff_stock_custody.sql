@@ -466,7 +466,7 @@ declare
   b public.drug_batches;
   available integer;
 begin
-  me := public.assert_role('admin','pharmacist','cashier','inventory_officer');
+  me := public.assert_staff_permission('stock_custody');
   if me.branch_id is null then raise exception 'Your account has no branch assigned'; end if;
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items)<1
     or jsonb_array_length(p_items)>100 then raise exception 'Choose between 1 and 100 batch lines'; end if;
