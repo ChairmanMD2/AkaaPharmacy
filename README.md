@@ -127,13 +127,32 @@ A USB or Bluetooth scanner is used like a keyboard: just point it at a pack. The
 
 ## Paystack
 
-Payments are handled by server functions; the **secret key never reaches the browser or this repo**.
+Payments are handled by Supabase Edge Functions. **Never put a Paystack secret in the browser, a Vercel environment variable, this repository, or a chat message.** This integration uses Paystack-hosted checkout, so it does not need a Paystack public key in the frontend.
 
-1. In Supabase → **Edge Functions → Secrets**, add `PAYSTACK_SECRET_KEY`.
-2. In Paystack's dashboard set the webhook URL to `<project-url>/functions/v1/paystack-webhook` (a backup path).
-3. In the app: **Settings → Paystack → Check Paystack connection**, tick *Accept Paystack payments*, Save.
+### Test-mode setup
 
-Flow: the till calls `paystack-init`, opens Paystack's page, then `paystack-verify` asks **Paystack directly** whether it was paid (amount in kobo must match exactly). A sale or order only counts a Paystack payment the server has confirmed **and that has not been used before**; otherwise the sale is flagged for review. Webhooks are never trusted on their own: they only trigger the same direct check for a payment this system started.
+1. In the Paystack Dashboard, select **Test mode**. Copy the test secret key (it starts with `sk_test_`).
+2. Open Supabase → **Edge Functions → Secrets** for this project and add both:
+   - `PAYSTACK_SECRET_KEY` = your Paystack test secret key (`sk_test_...`).
+   - `PAYSTACK_WEBHOOK_SECRET` = the test-mode webhook signing secret generated under Paystack **Developers → API configuration → Webhook signing secret** (`whsec_...`).
+3. In the Paystack Test-mode Dashboard, configure the webhook URL as:
+   `https://ramstqwcokgxjgfmrtuh.supabase.co/functions/v1/paystack-webhook`
+   The webhook URL is the same endpoint for both environments, but configure it separately in Test mode and Live mode.
+4. Sign in to the main AKAA PHARMACY app as an administrator. Open **Settings → Card and online payments (Paystack)** and select **Check the connection**. This checks that `PAYSTACK_SECRET_KEY` is present; it does not validate the webhook signing secret.
+5. Only after the connection check succeeds and the webhook signing secret is saved, tick **Accept Paystack payments** and press **Save settings**.
+6. Make a test sale/order and complete checkout while the Paystack Dashboard is still in Test mode. For a simulated successful card payment, Paystack currently documents card `4084 0840 8408 4081`, CVV `408`, and any future expiry date. No real money moves in Test mode.
+
+The Supabase Edge Functions read saved secrets immediately; adding or changing them does not require redeploying the functions. The deployed webhook verifies Paystack's modern `Paystack-Signature` using `PAYSTACK_WEBHOOK_SECRET`; a legacy `X-Paystack-Signature` verification fallback remains available.
+
+### Moving to real payments
+
+After Paystack has approved and activated the business for Live mode, replace the Supabase secrets with the **Live-mode** values:
+- `PAYSTACK_SECRET_KEY` = Live secret key (`sk_live_...`).
+- `PAYSTACK_WEBHOOK_SECRET` = Live-mode webhook signing secret (`whsec_...`).
+
+Then configure the same webhook URL in the Paystack **Live-mode** Dashboard, run another small real payment under controlled conditions, and confirm it in both Paystack and AKAA PHARMACY before relying on it for customer orders. Test-mode and Live-mode keys/signing secrets are separate and must never be mixed.
+
+Flow: the till calls `paystack-init`, opens Paystack-hosted checkout, then `paystack-verify` asks **Paystack directly** whether the payment succeeded (amount in kobo and currency must match exactly). A sale or order only counts a Paystack payment the server confirmed and that has not been used before. The webhook is a backup reconciliation path, not the source of truth: it verifies the signature and then independently checks the transaction with Paystack.
 
 ## Develop
 
