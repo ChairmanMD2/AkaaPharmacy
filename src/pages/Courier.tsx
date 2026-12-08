@@ -12,7 +12,7 @@ import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Spinner, Tex
 import { SignaturePad, type SignaturePadHandle } from '../components/SignaturePad';
 import { useToast } from '../components/toast';
 
-const COLS = 'id,order_id,status,recipient_name,recipient_phone,address,notes,items_summary,cod_amount,assigned_at,delivered_at,failure_reason';
+const COLS = 'id,order_id,status,recipient_name,recipient_phone,address,notes,items_summary,cod_amount,assigned_at,delivered_at,failure_reason,provider,courier_name';
 const ACTIVE = ['assigned', 'picked_up', 'in_transit'];
 
 /**
@@ -70,7 +70,7 @@ export default function Courier() {
   const paidCommission = commissionRows.filter((c: any) => c.status === 'paid').reduce((n: number, c: any) => n + Number(c.commission_amount || 0), 0);
   const averageRating = reviews.length ? reviews.reduce((n: number, r: any) => n + Number(r.rating || 0), 0) / reviews.length : null;
   const active = list.filter((j) => ACTIVE.includes(j.status));
-  const done = list.filter((j) => !ACTIVE.includes(j.status)).slice(0, 8);
+  const done = list.filter((j) => !ACTIVE.includes(j.status));
   const onRoad = active.filter((j) => j.status === 'picked_up' || j.status === 'in_transit');
   const tracking = useRiderTracking(share ? onRoad.map((j) => j.id) : [], share && onRoad.length > 0);
 
@@ -148,7 +148,7 @@ export default function Courier() {
             {done.length > 0 && (
               <section className="pt-2">
                 <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted">Recent</h2>
-                <ul className="space-y-2">{done.map((j) => <li key={j.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-medium">{j.recipient_name}</span><span className="text-xs text-muted">{j.delivered_at ? fmtDateTime(j.delivered_at) : j.failure_reason}</span></span><Badge tone={j.status === 'delivered' ? 'ok' : 'bad'}>{j.status}</Badge></li>)}</ul>
+                <ul className="space-y-2">{done.map((j) => <li key={j.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-medium">{j.recipient_name}</span><span className="text-xs text-muted">{j.delivered_at ? fmtDateTime(j.delivered_at) : j.failure_reason}{j.provider ? ' · '+j.provider : ''}</span><span className="block text-xs text-muted">{money(commissionRows.filter((c:any)=>c.delivery_job_id===j.id).reduce((n:number,c:any)=>n+Number(c.commission_amount||0),0))} commission</span></span><Badge tone={j.status === 'delivered' ? 'ok' : 'bad'}>{j.status}</Badge></li>)}</ul>
               </section>
             )}
           </>
