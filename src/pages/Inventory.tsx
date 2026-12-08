@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import Papa from 'papaparse';
 import { readSheet } from 'read-excel-file/browser';
-import { Download, FileSpreadsheet, Layers, Pencil, Plus, RefreshCw, ShieldAlert, Truck, Upload } from 'lucide-react';
+import { Activity, Download, FileSpreadsheet, Layers, Pencil, Plus, RefreshCw, ShieldAlert, Truck, Upload } from 'lucide-react';
 import { db } from '../lib/db';
 import { errMsg, isNetworkError, supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
@@ -30,6 +30,7 @@ export default function Inventory() {
   const permissionKeys = profile?.permission_keys;
   const canRestrictedEdit = profile?.role === 'admin' || !!permissionKeys?.includes('items_edit_restricted');
   const canEditProduct = write || canRestrictedEdit;
+  const canConsumption = can(profile?.role, 'consumption_rates', profile?.permission_keys);
   const canBasicAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_basic') || permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
   const canFullAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
   const canExpiredWriteoff = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('expired_remove') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
@@ -42,6 +43,7 @@ export default function Inventory() {
   const navigate = useNavigate();
   const [batchesOf, setBatchesOf] = useState<Drug | null>(null);
   const [importing, setImporting] = useState(false);
+  const [consumptionOpen, setConsumptionOpen] = useState(false);
 
   const rows = useMemo(() => {
     const t = todayISO();
@@ -82,10 +84,13 @@ export default function Inventory() {
   return (
     <>
       <PageHeader title="Inventory" subtitle={`${num(drugs.length)} products`}
-        actions={write && <>
-          <Button onClick={() => !needOnline() && setImporting(true)}><Upload size={16} />Bulk import</Button>
-          <Button onClick={() => navigate('/receiving')}><Truck size={16} />Receive stock</Button>
-          <Button variant="primary" onClick={() => !needOnline() && setEdit({ unit_type: 'Pack', reorder_level: 10, is_active: true })}><Plus size={16} />Add product</Button>
+        actions={(write || canConsumption) && <>
+          {canConsumption && <Button onClick={() => !needOnline() && setConsumptionOpen(true)} disabled={!online}><Activity size={16} />Consumption rates</Button>}
+          {write && <>
+            <Button onClick={() => !needOnline() && setImporting(true)}><Upload size={16} />Bulk import</Button>
+            <Button onClick={() => navigate('/receiving')}><Truck size={16} />Receive stock</Button>
+            <Button variant="primary" onClick={() => !needOnline() && setEdit({ unit_type: 'Pack', reorder_level: 10, is_active: true })}><Plus size={16} />Add product</Button>
+          </>}
         </>} />
       <Card>
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
@@ -125,9 +130,176 @@ export default function Inventory() {
       {edit && <DrugModal drug={edit} allowNameEdit={write} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
       {batchesOf && <BatchesDrawer drug={batchesOf} canBasicAdjust={canBasicAdjust} canFullAdjust={canFullAdjust} canExpiredWriteoff={canExpiredWriteoff} onClose={() => setBatchesOf(null)} onChanged={() => pullCatalog(profile?.branch_id ?? null)} />}
       {importing && <ImportModal branch={profile?.branch_id ?? null} onClose={() => setImporting(false)} onDone={() => pullCatalog(profile?.branch_id ?? null)} />}
+      {consumptionOpen && <ConsumptionRatesModal branchId={profile?.branch_id ?? null} onClose={() => setConsumptionOpen(false)} />}
     </>
   );
 }
+
+
+type ConsumptionRateRow = {
+  drug_id: string;
+  drug_name: string;
+  generic_name: string | null;
+  unit_type: string;
+  stock_available: number;
+  units_sold: number;
+  average_daily_consumption: number;
+  daily_rate_override: number | null;
+  effective_daily_rate: number;
+  stock_cover_days: number | null;
+  rate_note: string | null;
+  rate_updated_at: string | null;
+};
+
+function ConsumptionRatesModal({ branchId, onClose }: { branchId: string | null; onClose: () => void }) {
+  const toast = useToast();
+  const online = useOnline();
+  const [days, setDays] = useState('30');
+  const [query, setQuery] = useState('');
+  const [rows, setRows] = useState<ConsumptionRateRow[]>([]);
+  const [drafts, setDrafts] = useState<Record<string,string>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const pageSize = 50;
+
+  const load = useCallback(async () => {
+    if (!branchId) {
+      setError('Your account has no assigned branch.');
+      setLoading(false);
+      return;
+    }
+    if (!online) {
+      setError('Connect to the internet to calculate and save consumption rates.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    const { data, error: loadError } = await supabase.rpc('get_consumption_rates', {
+      p_branch: branchId,
+      p_days: Number(days),
+    });
+    if (loadError) {
+      setError(errMsg(loadError));
+      setLoading(false);
+      return;
+    }
+    const result = (data ?? []) as ConsumptionRateRow[];
+    setRows(result);
+    setDrafts(Object.fromEntries(result.map((row) => [
+      row.drug_id,
+      row.daily_rate_override == null ? '' : String(Number(row.daily_rate_override)),
+    ])));
+    setPage(0);
+    setLoading(false);
+  }, [branchId, days, online]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows.filter((row) => !q || [row.drug_name, row.generic_name ?? '', row.unit_type]
+      .join(' ').toLowerCase().includes(q));
+  }, [rows, query]);
+  const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
+  const pageRows = shown.slice(page * pageSize, (page + 1) * pageSize);
+
+  const saveRate = async (row: ConsumptionRateRow) => {
+    if (!online) return toast('Connect to the internet before saving a consumption rate.', 'error');
+    const raw = (drafts[row.drug_id] ?? '').trim();
+    const dailyRate = raw === '' ? null : Number(raw);
+    if (dailyRate !== null && (!Number.isFinite(dailyRate) || dailyRate < 0 || dailyRate > 100000000)) {
+      return toast('Enter a valid non-negative daily rate, or clear the field to return to the automatic average.', 'error');
+    }
+    setBusy(row.drug_id);
+    const { error: saveError } = await supabase.rpc('set_consumption_rate', {
+      p_drug: row.drug_id,
+      p_daily_rate: dailyRate,
+      p_note: dailyRate === null ? null : 'Manual daily consumption rate set in Inventory',
+    });
+    setBusy(null);
+    if (saveError) return toast(errMsg(saveError), 'error');
+    toast(dailyRate === null ? 'Manual rate removed; automatic sales average restored.' : 'Daily consumption rate saved and audited.');
+    await load();
+  };
+
+  const rateText = (value: number | null | undefined) =>
+    value == null ? '—' : Number(value).toFixed(2);
+  const currentDraft = (row: ConsumptionRateRow) => drafts[row.drug_id] ?? '';
+  const isDirty = (row: ConsumptionRateRow) => {
+    const original = row.daily_rate_override == null ? '' : String(Number(row.daily_rate_override));
+    return currentDraft(row).trim() !== original;
+  };
+
+  return (
+    <Modal title="Inventory consumption rates" onClose={onClose} wide footer={<Button onClick={onClose}>Close</Button>}>
+      <div className="mb-3 rounded-lg border border-line bg-surface2 p-3 text-sm">
+        <p className="font-medium">Observed usage and manual forecast</p>
+        <p className="mt-1 text-xs text-muted">The automatic rate is calculated from completed POS item sales in the selected period. A manual rate overrides the calculated average for stock-cover planning only; it does not change stock quantities or sales.</p>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SearchInput value={query} onChange={(value) => { setQuery(value); setPage(0); }} placeholder="Search product…" className="min-w-44 flex-1" />
+        <Select value={days} onChange={(e) => setDays(e.target.value)} className="w-40" aria-label="Sales average period">
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option>
+        </Select>
+        <Button size="sm" onClick={load} disabled={!online || loading}><RefreshCw size={14} />Refresh</Button>
+      </div>
+      {loading ? <Spinner /> : error ? <ErrorBox message={error} onRetry={load} /> : !pageRows.length ? (
+        <Empty title="No matching products" hint="Try another product name or generic name." />
+      ) : (
+        <>
+          <div className="max-h-[58vh] overflow-auto rounded-xl border border-line">
+            <Table head={['Product', 'Stock', 'Units sold', 'Average / day', 'Manual / day', 'Effective / day', 'Cover', '']}>
+              {pageRows.map((row) => (
+                <tr key={row.drug_id}>
+                  <Td>
+                    <div className="font-medium">{row.drug_name}</div>
+                    <div className="text-xs text-muted">{row.generic_name || row.unit_type}</div>
+                  </Td>
+                  <Td className="tnum">{num(Number(row.stock_available) || 0)}</Td>
+                  <Td className="tnum">{num(Number(row.units_sold) || 0)}</Td>
+                  <Td className="tnum">{rateText(row.average_daily_consumption)}</Td>
+                  <Td>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      aria-label={`Manual daily rate for ${row.drug_name}`}
+                      placeholder="Auto"
+                      className="w-24"
+                      value={currentDraft(row)}
+                      onChange={(e) => setDrafts((current) => ({ ...current, [row.drug_id]: e.target.value }))}
+                    />
+                  </Td>
+                  <Td className="tnum font-medium">{rateText(row.effective_daily_rate)}</Td>
+                  <Td className="tnum">{row.stock_cover_days == null ? '—' : `${rateText(row.stock_cover_days)} d`}</Td>
+                  <Td>
+                    <Button size="sm" variant="primary" disabled={!isDirty(row) || !!busy || !online} loading={busy === row.drug_id} onClick={() => void saveRate(row)}>Save</Button>
+                  </Td>
+                </tr>
+              ))}
+            </Table>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-2 text-xs text-muted">
+            <span>Showing {page * pageSize + 1}–{Math.min((page + 1) * pageSize, shown.length)} of {shown.length} products</span>
+            <div className="flex items-center gap-2">
+              <Button size="sm" disabled={page <= 0} onClick={() => setPage((value) => Math.max(0, value - 1))}>Previous</Button>
+              <span>Page {page + 1} / {pageCount}</span>
+              <Button size="sm" disabled={page + 1 >= pageCount} onClick={() => setPage((value) => Math.min(pageCount - 1, value + 1))}>Next</Button>
+            </div>
+          </div>
+        </>
+      )}
+      <p className="mt-3 text-xs text-muted">Clear a manual value and save to return that product to its automatically calculated average. Every override or reset is written to the audit trail.</p>
+    </Modal>
+  );
+}
+
 
 // ───────────── add / edit product ─────────────
 function DrugModal({ drug, allowNameEdit, onClose, onSaved }: { drug: Partial<Drug>; allowNameEdit: boolean; onClose: () => void; onSaved: () => void }) {
