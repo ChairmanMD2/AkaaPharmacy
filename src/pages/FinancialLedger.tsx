@@ -25,6 +25,8 @@ export default function FinancialLedger() {
   const [type,setType]=useState(''); const [status,setStatus]=useState('');
   const [branch,setBranch]=useState(''); const [staff,setStaff]=useState('');
   const [q,setQ]=useState(''); const query=useDebounced(q,250); const staffId=useDebounced(staff,250);
+  const branches=useAsync(async()=>{const {data,error}=await supabase.from('branches').select('id,name').order('name');if(error)throw error;return data??[];},[],{cacheKey:'financial.ledger.branches'});
+  const staffList=useAsync(async()=>{const {data,error}=await supabase.from('profiles').select('id,full_name,email').neq('role','customer').order('full_name');if(error)throw error;return data??[];},[],{cacheKey:'financial.ledger.staff'});
   const ledger=useAsync(async()=>{
     const {data,error}=await supabase.rpc('admin_financial_ledger',{
       p_from:from?new Date(from+'T00:00:00').toISOString():null,
@@ -65,8 +67,8 @@ export default function FinancialLedger() {
         <Field label="Search"><SearchInput value={q} onChange={setQ} placeholder="Receipt, order, name, amount, reference…" className="w-full"/></Field>
         <Field label="Transaction type"><Select value={type} onChange={e=>setType(e.target.value)}>{TYPES.map(([v,l])=><option key={v} value={v}>{l}</option>)}</Select></Field>
         <Field label="Status"><Select value={status} onChange={e=>setStatus(e.target.value)}>{STATUS.map(([v,l])=><option key={v} value={v}>{l}</option>)}</Select></Field>
-        <Field label="Branch ID"><Input value={branch} onChange={e=>setBranch(e.target.value)} placeholder="Optional branch UUID"/></Field>
-        <Field label="Staff UUID"><Input value={staff} onChange={e=>setStaff(e.target.value)} placeholder="Filter by staff account ID"/></Field>
+        <Field label="Branch"><Select value={branch} onChange={e=>setBranch(e.target.value)}><option value="">All branches</option>{(branches.data??[]).map((b:any)=><option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
+        <Field label="Staff / responsible person"><Select value={staff} onChange={e=>setStaff(e.target.value)}><option value="">All staff</option>{(staffList.data??[]).map((p:any)=><option key={p.id} value={p.id}>{p.full_name||p.email||p.id}</option>)}</Select></Field>
         <Field label="From"><Input type="date" value={from} onChange={e=>setFrom(e.target.value)}/></Field>
         <Field label="To"><Input type="date" value={to} min={from||undefined} onChange={e=>setTo(e.target.value)}/></Field>
         <div className="flex items-end"><Button variant="secondary" onClick={clear}>Clear filters</Button></div>
