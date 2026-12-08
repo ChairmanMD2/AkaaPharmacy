@@ -4,13 +4,14 @@ export type Feature =
   | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders' | 'history'
   | 'credit_accounts' | 'deliveries' | 'tracking' | 'wishlist' | 'shifts' | 'expenses' | 'expenses_review'
   | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage'
-  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher' | 'shifts_manage';
+  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher' | 'shifts_manage' | 'items_edit_restricted';
 
 const MAP: Record<Feature, Role[]> = {
   dashboard: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
   pos: ['admin', 'pharmacist', 'cashier'],
   inventory: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
   inventory_write: ['admin', 'pharmacist', 'inventory_officer'],
+  items_edit_restricted: [],
   wholesale: ['admin'],
   receiving: ['admin', 'pharmacist', 'inventory_officer'],
   sales: ['admin', 'pharmacist', 'cashier'],
