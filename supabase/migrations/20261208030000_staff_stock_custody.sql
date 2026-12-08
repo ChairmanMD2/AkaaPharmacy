@@ -930,3 +930,27 @@ comment on function public.process_offline_sale(jsonb) is
   'Creates POS sales from the cashier own accepted custody first, then unassigned central batch stock; server validates all available quantities.';
 comment on function public.order_allocate(uuid) is
   'Reserves central branch stock only; staff-held and pending-issue stock cannot be allocated to customer orders.';
+
+-- Expose the custody workflow only to authenticated staff. Sensitive writes happen
+-- through SECURITY DEFINER RPCs that validate both the actor and branch.
+revoke all on function public.staff_stock_snapshot() from public,anon;
+revoke all on function public.staff_stock_balances() from public,anon;
+revoke all on function public.staff_stock_people() from public,anon;
+revoke all on function public.issue_staff_stock(uuid,jsonb,text) from public,anon;
+revoke all on function public.accept_staff_stock_issue(uuid) from public,anon;
+revoke all on function public.reject_staff_stock_issue(uuid,text) from public,anon;
+revoke all on function public.cancel_staff_stock_issue(uuid,text) from public,anon;
+revoke all on function public.request_staff_stock_return(jsonb,text) from public,anon;
+revoke all on function public.resolve_staff_stock_return(uuid,boolean,text) from public,anon;
+revoke all on function public.staff_stock_enforce_batch_floor() from public,anon,authenticated;
+
+grant execute on function public.staff_stock_snapshot() to authenticated;
+grant execute on function public.staff_stock_balances() to authenticated;
+grant execute on function public.staff_stock_people() to authenticated;
+grant execute on function public.issue_staff_stock(uuid,jsonb,text) to authenticated;
+grant execute on function public.accept_staff_stock_issue(uuid) to authenticated;
+grant execute on function public.reject_staff_stock_issue(uuid,text) to authenticated;
+grant execute on function public.cancel_staff_stock_issue(uuid,text) to authenticated;
+grant execute on function public.request_staff_stock_return(jsonb,text) to authenticated;
+grant execute on function public.resolve_staff_stock_return(uuid,boolean,text) to authenticated;
+
