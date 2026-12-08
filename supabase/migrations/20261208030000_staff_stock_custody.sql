@@ -382,6 +382,7 @@ declare
   me public.profiles;
   h public.staff_stock_issues;
   x record;
+  b public.drug_batches;
 begin
   me := public.assert_staff_permission('stock_custody');
   select * into h from public.staff_stock_issues where id=p_issue for update;
@@ -395,6 +396,10 @@ begin
   where id=p_issue;
 
   for x in select * from public.staff_stock_issue_items where issue_id=p_issue loop
+    select * into b from public.drug_batches where id=x.batch_id for update;
+    if not found or b.expiry_date < current_date then
+      raise exception 'Batch % has expired or is no longer available. Reject or cancel this issue instead',coalesce(b.batch_number,x.batch_id::text);
+    end if;
     insert into public.staff_stock_movements(
       branch_id,staff_id,batch_id,drug_id,movement_type,quantity_delta,issue_id,note,actor_id
     ) values (
@@ -413,7 +418,7 @@ set search_path = ''
 as $function$
 declare me public.profiles; h public.staff_stock_issues;
 begin
-  me := public.assert_role('admin','pharmacist','cashier','inventory_officer');
+  me := public.assert_staff_permission('stock_custody');
   if nullif(trim(p_reason),'') is null then raise exception 'Give a reason for rejecting this stock issue'; end if;
   select * into h from public.staff_stock_issues where id=p_issue for update;
   if not found or h.staff_id is distinct from me.id then
