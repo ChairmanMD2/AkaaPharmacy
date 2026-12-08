@@ -27,6 +27,7 @@ export default function Inventory() {
   const toast = useToast();
   const online = useOnline();
   const write = can(profile?.role, 'inventory_write', profile?.permission_keys);
+  const restrictedEdit = !write && can(profile?.role, 'items_edit_restricted', profile?.permission_keys);
   const permissionKeys = profile?.permission_keys;
   const canBasicAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_basic') || permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
   const canFullAdjust = profile?.role === 'admin' || (permissionKeys ? permissionKeys.includes('stock_movement_full') : ['pharmacist','inventory_officer'].includes(profile?.role ?? ''));
@@ -112,7 +113,7 @@ export default function Inventory() {
                 </div></Td>
                 <Td><div className="flex justify-end gap-1">
                   <Button size="sm" onClick={() => setBatchesOf(d)}><Layers size={14} />Batches</Button>
-                  {write && <Button size="sm" onClick={() => !needOnline() && setEdit(d)}><Pencil size={14} /></Button>}
+                  {(write || restrictedEdit) && <Button size="sm" onClick={() => !needOnline() && setEdit(d)} title={restrictedEdit ? 'Edit permitted product fields only' : 'Edit product'}><Pencil size={14} /></Button>}
                 </div></Td>
               </tr>
             ))}
@@ -120,7 +121,7 @@ export default function Inventory() {
         )}
         {shown.length > 300 && <p className="border-t border-line p-3 text-center text-xs text-muted">Showing the first 300 of {shown.length}. Refine your search.</p>}
       </Card>
-      {edit && <DrugModal drug={edit} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
+      {edit && <DrugModal drug={edit} restricted={!write} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await pullCatalog(profile?.branch_id ?? null); }} />}
       {batchesOf && <BatchesDrawer drug={batchesOf} canBasicAdjust={canBasicAdjust} canFullAdjust={canFullAdjust} canExpiredWriteoff={canExpiredWriteoff} onClose={() => setBatchesOf(null)} onChanged={() => pullCatalog(profile?.branch_id ?? null)} />}
       {importing && <ImportModal branch={profile?.branch_id ?? null} onClose={() => setImporting(false)} onDone={() => pullCatalog(profile?.branch_id ?? null)} />}
     </>
@@ -128,7 +129,7 @@ export default function Inventory() {
 }
 
 // ───────────── add / edit product ─────────────
-function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: () => void; onSaved: () => void }) {
+function DrugModal({ drug, restricted, onClose, onSaved }: { drug: Partial<Drug>; restricted: boolean; onClose: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [f, setF] = useState({
     name: drug.name ?? '', generic_name: drug.generic_name ?? '', category: drug.category ?? '', nafdac_number: drug.nafdac_number ?? '',
@@ -144,11 +145,12 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
     if (!(Number(f.selling_price) >= 0) || f.selling_price === '') return toast('Enter a selling price.', 'error');
     setBusy(true);
     const body: Record<string, any> = {
-      name: f.name.trim(), generic_name: f.generic_name.trim() || null, category: f.category.trim() || null, nafdac_number: f.nafdac_number.trim() || null,
+      ...(!restricted ? { name: f.name.trim() } : {}), generic_name: f.generic_name.trim() || null, category: f.category.trim() || null, nafdac_number: f.nafdac_number.trim() || null,
       barcode: f.barcode.trim() || null, unit_type: f.unit_type.trim() || 'Pack', selling_price: Number(f.selling_price),
       reorder_level: Math.max(0, parseInt(f.reorder_level, 10) || 0),
       requires_prescription: f.requires_prescription, is_active: f.is_active,
     };
+    if (restricted && !drug.id) { setBusy(false); return toast('Restricted product editing cannot create new products.', 'error'); }
     const { error } = drug.id ? await supabase.from('drugs').update(body).eq('id', drug.id) : await supabase.from('drugs').insert(body);
     setBusy(false);
     if (error) return toast(error.code === '23505' ? 'A product with this name or barcode already exists.' : errMsg(error), 'error');
@@ -159,7 +161,7 @@ function DrugModal({ drug, onClose, onSaved }: { drug: Partial<Drug>; onClose: (
   return (
     <Modal title={drug.id ? 'Edit product' : 'Add product'} onClose={onClose} wide footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={save}>Save product</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Product name *" className="sm:col-span-2"><Input autoFocus value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Amoxicillin 500mg Capsules" /></Field>
+        <Field label="Product name *" hint={restricted ? 'This duty cannot change product names.' : undefined} className="sm:col-span-2"><Input autoFocus value={f.name} disabled={restricted} onChange={(e) => set('name', e.target.value)} placeholder="e.g. Amoxicillin 500mg Capsules" /></Field>
         <Field label="Generic name"><Input value={f.generic_name} onChange={(e) => set('generic_name', e.target.value)} /></Field>
         <Field label="Category"><Input value={f.category} onChange={(e) => set('category', e.target.value)} placeholder="Antibiotics" /></Field>
         <Field label="NAFDAC number"><Input value={f.nafdac_number} onChange={(e) => set('nafdac_number', e.target.value)} /></Field>
