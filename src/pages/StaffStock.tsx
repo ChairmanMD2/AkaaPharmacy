@@ -54,6 +54,9 @@ export default function StaffStock() {
   const [recall, setRecall] = useState<{ staff_id: string; batch_id: string; max: number } | null>(null);
   const [recallQty, setRecallQty] = useState('1');
   const [recallNote, setRecallNote] = useState('');
+  const [writeoff, setWriteoff] = useState<{ staff_id: string; batch_id: string; max: number; staff_name: string; batch_name: string } | null>(null);
+  const [writeoffQty, setWriteoffQty] = useState('1');
+  const [writeoffReason, setWriteoffReason] = useState('');
 
   const load = useCallback(async () => {
     if (!profile) return;
@@ -205,6 +208,29 @@ export default function StaffStock() {
     finally { setBusy(false); }
   };
 
+  const submitWriteoff = async () => {
+    if (!writeoff) return;
+    if (!writeoffReason.trim()) return toast('Record the reason for this write-off.', 'error');
+    const quantity = Math.floor(Number(writeoffQty));
+    if (!Number.isFinite(quantity) || quantity < 1 || quantity > writeoff.max) {
+      return toast(`Enter a whole quantity between 1 and ${writeoff.max}.`, 'error');
+    }
+    setBusy(true);
+    try {
+      const { error } = await supabase.rpc('writeoff_staff_stock_custody', {
+        p_staff: writeoff.staff_id,
+        p_batch: writeoff.batch_id,
+        p_quantity: quantity,
+        p_reason: writeoffReason.trim(),
+      });
+      if (error) throw error;
+      toast('Custody balance and physical batch quantity have both been reduced. The write-off is recorded in the stock and audit ledgers.', 'ok');
+      setWriteoff(null); setWriteoffQty('1'); setWriteoffReason('');
+      await syncAll(profile?.branch_id ?? null); await load();
+    } catch (error) { toast(errMsg(error), 'error'); }
+    finally { setBusy(false); }
+  };
+
   const rejectIssue = async () => {
     if (!resolution || resolution.type !== 'issue-reject') return;
     if (!resolutionNote.trim()) return toast('Give a reason for rejecting this issue.', 'error');
@@ -319,7 +345,10 @@ export default function StaffStock() {
                   <Td>{drugById.get(row.drug_id)?.name ?? 'Product'}<div className="text-xs text-muted">{row.batch_number}</div></Td>
                   <Td>{fmtDate(row.expiry_date)}</Td><Td className="tnum">{num(row.quantity_held)}</Td>
                   <Td className="tnum">{num(row.pending_return)}</Td><Td className="tnum font-semibold">{num(row.sellable_quantity)}</Td>
-                  <Td>{row.returnable_quantity > 0 && <Button size="sm" onClick={() => { setRecall({ staff_id: row.staff_id, batch_id: row.batch_id, max: row.returnable_quantity }); setRecallQty('1'); setRecallNote(''); }}>Recall</Button>}</Td>
+                  <Td><div className="flex flex-wrap gap-1">{row.returnable_quantity > 0 && <>
+                    <Button size="sm" onClick={() => { setRecall({ staff_id: row.staff_id, batch_id: row.batch_id, max: row.returnable_quantity }); setRecallQty('1'); setRecallNote(''); }}>Recall</Button>
+                    <Button size="sm" variant="danger" onClick={() => { setWriteoff({ staff_id: row.staff_id, batch_id: row.batch_id, max: row.returnable_quantity, staff_name: row.full_name, batch_name: row.batch_number }); setWriteoffQty('1'); setWriteoffReason(''); }}>Write-off</Button>
+                  </>}</div></Td>
                 </tr>
               ))}
             </Table>
@@ -441,6 +470,20 @@ export default function StaffStock() {
         </div>
       )}
 
+      {writeoff && (
+        <Modal title="Write off staff-held stock" onClose={() => setWriteoff(null)}
+          footer={<><Button onClick={() => setWriteoff(null)}>Close</Button><Button variant="danger" loading={busy} disabled={!online} onClick={() => void submitWriteoff()}>Confirm write-off</Button></>}>
+          <p className="mb-3 text-sm text-muted">This is for missing, damaged or expired stock that will not be returned. It reduces the named employee's custody balance and the physical batch quantity. The reason is permanently recorded.</p>
+          <p className="mb-2 text-sm"><b>{writeoff.staff_name}</b> · {drugById.get(balances.find((row) => row.staff_id === writeoff.staff_id && row.batch_id === writeoff.batch_id)?.drug_id ?? '')?.name ?? 'Product'} · {writeoff.batch_name}</p>
+          <Field label="Quantity to write off">
+            <Input inputMode="numeric" value={writeoffQty} onChange={(event) => setWriteoffQty(event.target.value.replace(/\D/g, ''))} />
+          </Field>
+          <p className="mt-1 text-xs text-muted">Maximum quantity after pending returns: {writeoff.max}</p>
+          <Field label="Reason *">
+            <Textarea value={writeoffReason} onChange={(event) => setWriteoffReason(event.target.value)} placeholder="e.g. Missing during handover, damaged in custody, expiry write-off..." />
+          </Field>
+        </Modal>
+      )}
       {recall && (
         <Modal title="Recall stock from staff member" onClose={() => setRecall(null)}
           footer={<><Button onClick={() => setRecall(null)}>Close</Button><Button variant="primary" loading={busy} disabled={!online} onClick={() => void submitRecall()}>Confirm recall</Button></>}>
