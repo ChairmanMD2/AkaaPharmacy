@@ -80,6 +80,7 @@ export async function pushSales(): Promise<{ pushed: number; failed: number; off
     await db.pending_sales.update(s.id, { status: 'syncing' });
     const payload = s.credit_sale ? {
       id: s.id, local_ref: s.local_ref, branch_id: s.branch_id, sold_at: s.sold_at,
+      backdate_requested: !!s.backdate_requested,
       cashier_name: s.cashier_name, cashier_id: s.cashier_id, receipt_ref: s.receipt_ref ?? null,
       customer_id: s.customer_id, customer_name: s.customer_name ?? null, notes: s.notes ?? null,
       due_date: s.due_date, discount: s.discount,
@@ -91,6 +92,7 @@ export async function pushSales(): Promise<{ pushed: number; failed: number; off
       local_ref: s.local_ref,
       branch_id: s.branch_id,
       sold_at: s.sold_at,
+      backdate_requested: !!s.backdate_requested,
       discount: s.discount,
       receipt_ref: s.receipt_ref ?? null,
       services: (s.services ?? []).map((v) => ({ service_id: v.service_id ?? null, description: v.description, quantity: v.quantity, unit_price: v.unit_price, discount: v.discount ?? 0 })),
@@ -218,6 +220,9 @@ export interface NewSaleInput {
   /** Invoice-level discount in naira (per-line discounts travel inside items / services). */
   discount: number;
   payments: PendingSale['payments'];
+  /** Backdating is online-only and requires the dedicated server-checked duty. */
+  sold_at?: string;
+  backdate_requested?: boolean;
 }
 
 /** Writes the sale and deducts local stock atomically. Works fully offline. */
@@ -252,6 +257,7 @@ export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
     await db.custody.bulkPut(custody);
 
     const services = input.services ?? [];
+    const createdAt = new Date().toISOString();
     const gross = input.items.reduce((s, i) => s + i.quantity * i.unit_price, 0) + services.reduce((s, v) => s + v.quantity * v.unit_price, 0);
     const lineDisc = input.items.reduce((s, i) => s + (i.discount ?? 0), 0) + services.reduce((s, v) => s + (v.discount ?? 0), 0);
     const discount = Math.min(Math.max(input.discount, 0), Math.max(0, gross - lineDisc));
@@ -259,8 +265,9 @@ export async function saveSaleLocal(input: NewSaleInput): Promise<PendingSale> {
       id: uid(),
       local_ref,
       branch_id: input.branch_id,
-      sold_at: new Date().toISOString(),
-      created_at: new Date().toISOString(),
+      sold_at: input.sold_at ?? createdAt,
+      created_at: createdAt,
+      backdate_requested: !!input.backdate_requested,
       cashier_name: input.cashier_name,
       cashier_id: input.cashier_id,
       receipt_ref: input.receipt_ref,
