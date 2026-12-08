@@ -42,6 +42,6 @@ const MAP: Record<Feature, Role[]> = {
  * Older cached profiles keep the existing role defaults until they refresh from Supabase.
  */
 export const can = (role: Role | undefined, feature: Feature, permissionKeys?: string[]) =>
-  !!role && (role === 'admin' || (permissionKeys ? permissionKeys.includes(feature) : MAP[feature].includes(role)));
+  !!role && (role === 'admin' || (permissionKeys ? (permissionKeys.includes(feature) || (feature === 'stock_custody' && permissionKeys.includes('stock_custody_manage'))) : MAP[feature].includes(role)));
 
 export const isCourier = (role?: Role) => role === 'rider' || role === 'courier';
