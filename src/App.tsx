@@ -47,9 +47,9 @@ function Gate() {
     return (
       <div className="bg-login flex min-h-full items-center justify-center p-4">
         <Card className="max-w-md p-6 text-center">
-          <h1 className="text-lg font-semibold">'Waiting for activation'</h1>
+          <h1 className="text-lg font-semibold">Waiting for activation</h1>
           <p className="mt-2 text-sm text-muted">
-            'Your account has been created but an administrator has not activated it yet. Please contact your administrator.'
+            Your account has been created but an administrator has not activated it yet. Please contact your administrator.
           </p>
           <Button className="mt-4" onClick={signOut}>Sign out</Button>
         </Card>
