@@ -5,7 +5,7 @@ The Android application ID is `com.akaapharmacy.customer` and the app name is **
 ## Build architecture
 
 - Capacitor 8.6.3, Android platform 8.6.3, App plugin 8.1.2.
-- Android compile SDK API 36; minimum supported Android version follows the Capacitor 8 default (Android 8 / API 23).
+- Android compile SDK API 36; the minimum SDK is inherited from the Capacitor 8 Android template defaults.
 - The customer screen source is restored from the checked-in compressed payload before build.
 - `customer.html` and `src/main-customer.tsx` mount only `CustomerShop`, wrapped by the existing `AuthProvider` and `ToastProvider`. Shared customer dependencies include Supabase, IndexedDB/Dexie, offline outbox/reconnect sync and the delivery map.
 - The Android build outputs to `dist-customer`; Capacitor packages that folder. The normal staff web application continues to build to `dist`.
