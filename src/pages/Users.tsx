@@ -57,8 +57,13 @@ export default function Users() {
     if (p.error) throw p.error;
     if (r.error) throw r.error;
     const ov = new Map(((o.data ?? []) as any[]).map((x) => [x.user_id as string, x]));
+    const dutyRows = await Promise.all((p.data as any[]).filter((u) => u.role !== 'admin' && u.role !== 'customer').map(async (u) => {
+      const { data } = await supabase.rpc('admin_get_staff_permissions', { p_user: u.id });
+      return [u.id, data ?? null] as const;
+    }));
+    const dutyMap = new Map(dutyRows);
     return {
-      users: (p.data as any[]).map((u) => ({ ...u, last_sign_in_at: ov.get(u.id)?.last_sign_in_at ?? null, banned: !!ov.get(u.id)?.banned_until })),
+      users: (p.data as any[]).map((u) => ({ ...u, last_sign_in_at: ov.get(u.id)?.last_sign_in_at ?? null, banned: !!ov.get(u.id)?.banned_until, permission_info: dutyMap.get(u.id) ?? null })),
       branches: (b.data ?? []) as any[],
       roles: (r.data ?? []) as JobRole[],
     };
@@ -121,7 +126,7 @@ export default function Users() {
   };
 
   const openDuties = async (u: any) => {
-    if (u.role === 'admin') return toast('Administrator permissions are protected and cannot be reduced here.', 'info');
+    if (u.role === 'admin') return toast('The General administrator keeps unrestricted access. Other Administrator accounts are delegated through the Duties control.', 'info');
     if (u.role === 'customer') return toast('Customer accounts do not receive staff duties.', 'info');
     setDutyBusy(true);
     const [result, catalog] = await Promise.all([
@@ -147,7 +152,7 @@ export default function Users() {
     });
     setDutyBusy(false);
     if (error) return toast(errMsg(error), 'error');
-    toast(managed ? 'Staff duties saved and added to the audit trail. They take effect when the staff member reloads or signs in again.' : 'The staff account now uses its role defaults. The change takes effect when they reload or sign in again.');
+    toast(managed ? 'Staff duties saved and audited. Access refreshes automatically for signed-in staff.' : 'The staff account now uses its job-title template. Access refreshes automatically for signed-in staff.');
     setDutyFor(null);
     users.reload();
   };
@@ -170,7 +175,7 @@ export default function Users() {
               <tr key={u.id}>
                 <Td className="font-medium">{u.full_name || <span className="text-muted">(no name yet)</span>}{u.id === profile?.id && <span className="ml-1 text-xs text-muted">you</span>}<div className="text-xs font-normal text-muted">{u.phone ?? ''}</div></Td>
                 <Td className="text-muted">{u.email ?? '—'}</Td>
-                <Td>{users.data!.roles.find((r) => r.id === u.job_role_id)?.title ?? ROLE_LABEL[u.role as Role]}</Td><Td className="text-muted">{users.data!.branches.find((b) => b.id === u.branch_id)?.name ?? '—'}</Td>
+                <Td>{users.data!.roles.find((r) => r.id === u.job_role_id)?.title ?? ROLE_LABEL[u.role as Role]}<div className="text-xs font-normal text-muted">{u.role === 'admin' ? 'General administrator · unrestricted' : u.role === 'customer' ? 'Customer account' : u.permission_info ? `${u.permission_info.permissions?.length ?? 0} duties · ${u.permission_info.managed ? 'individual assignment' : 'job-title template'}` : 'Duty list unavailable'}</div></Td><Td className="text-muted">{users.data!.branches.find((b) => b.id === u.branch_id)?.name ?? '—'}</Td>
                 <Td className="text-xs text-muted">{u.last_sign_in_at ? fmtDateTime(u.last_sign_in_at) : 'never'}</Td>
                 <Td><Badge tone={u.is_active ? 'ok' : u.banned ? 'bad' : 'warn'}>{u.is_active ? 'Active' : u.banned ? 'Suspended' : 'Waiting for activation'}</Badge></Td>
                 <Td><div className="flex justify-end gap-1">
@@ -253,7 +258,7 @@ function AddUser({ branches, roles, onClose, onCreate }: { branches: any[]; role
           {roles.length ? <Select value={f.job_role_id} onChange={(e) => {
             const next = roles.find((r) => r.id === e.target.value);
             setF((x) => ({ ...x, job_role_id: e.target.value, role: next?.base_role ?? x.role }));
-          }}>{roles.filter((r) => r.is_active).map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</Select>
+          }}>{roles.filter((r) => r.is_active && r.title.toLowerCase() !== 'general administrator').map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}</Select>
             : <Select value={f.role} onChange={(e) => set('role', e.target.value)}>{ASSIGNABLE.filter((r) => r !== 'customer').map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Select>}
         </Field>
         <Field label="Branch"><Select value={f.branch_id} onChange={(e) => set('branch_id', e.target.value)}><option value="">None</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
@@ -332,7 +337,7 @@ function EditUser({ user, self, branches, roles, onClose, onSave }: { user: any;
           {roles.length ? <Select value={f.job_role_id} disabled={self} onChange={(e) => {
             const next = roles.find((r) => r.id === e.target.value);
             setF({ ...f, job_role_id: e.target.value, role: next?.base_role ?? f.role });
-          }}>{roles.map((r) => <option key={r.id} value={r.id}>{r.title}{!r.is_active ? ' (inactive)' : ''}</option>)}</Select>
+          }}>{roles.filter((r) => r.title.toLowerCase() !== 'general administrator' || r.id === user.job_role_id).map((r) => <option key={r.id} value={r.id}>{r.title}{!r.is_active ? ' (inactive)' : ''}</option>)}</Select>
             : <Select value={f.role} disabled={self} onChange={(e) => setF({ ...f, role: e.target.value as Role })}>{ASSIGNABLE.map((r) => <option key={r} value={r}>{ROLE_LABEL[r]}</option>)}</Select>}
         </Field>
         <Field label="Branch"><Select value={f.branch_id} onChange={(e) => setF({ ...f, branch_id: e.target.value })}><option value="">None</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field>
