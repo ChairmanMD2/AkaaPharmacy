@@ -77,6 +77,13 @@ jobs:
       - name: Restore the customer storefront source
         run: node scripts/restore-customer-payloads.mjs
 
+      - name: Inspect restored customer app dependencies
+        run: |
+          echo '--- CUSTOMER SHOP IMPORTS ---'
+          sed -n '1,100p' src/pages/CustomerShop.tsx
+          echo '--- CUSTOMER SHOP EXPORT ---'
+          tail -n 30 src/pages/CustomerShop.tsx
+
       - name: Run tests, type check and production web build
         run: npm run build
 
