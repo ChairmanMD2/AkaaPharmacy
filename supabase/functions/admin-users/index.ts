@@ -10,19 +10,20 @@ const cors = {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const ROLES = ['admin', 'pharmacist', 'cashier', 'inventory_officer', 'courier', 'rider', 'customer'];
-const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+const ROLES = ['admin', 'pharmacist', 'cashier', 'inventory_officer', 'courier', 'rider'];
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; // no look-alike characters
 
 function tempPassword(len = 12): string {
   let out = '';
   while (out.length < len) {
     const bytes = crypto.getRandomValues(new Uint8Array(len * 2));
     for (const b of bytes) {
-      if (b < 224 && out.length < len) out += ALPHABET[b % ALPHABET.length];
+      if (b < 224 && out.length < len) out += ALPHABET[b % ALPHABET.length]; // 224 = 4 * 56: no modulo bias
     }
   }
   return out;
 }
+
 
 const MAX_FAILS = 5, WINDOW_MS = 15 * 60_000;
 /** Re-checks the administrator's own password for dangerous actions (counts failures, locks after 5 in 15 minutes). */
@@ -85,17 +86,8 @@ Deno.serve(async (req) => {
         full_name, role, branch_id, phone: body.phone ? String(body.phone).trim() : null, is_active: true,
       }).eq('id', created.user.id);
       if (pErr) {
-        await admin.auth.admin.deleteUser(created.user.id);
+        await admin.auth.admin.deleteUser(created.user.id); // roll back so no half-created account is left
         return json(500, { error: 'Could not set up the account. Please try again.' });
-      }
-      if (role === 'customer') {
-        const { error: customerError } = await admin.from('customers').insert({
-          full_name, phone: body.phone ? String(body.phone).trim() : null, email, user_id: created.user.id,
-        });
-        if (customerError) {
-          await admin.auth.admin.deleteUser(created.user.id);
-          return json(500, { error: 'Could not create the customer profile. Please try again.' });
-        }
       }
       return json(200, { id: created.user.id, email, temp_password: password });
     }
@@ -125,7 +117,7 @@ Deno.serve(async (req) => {
       const { error: pErr } = await admin.from('profiles').update({ is_active: !suspend }).eq('id', user_id);
       if (pErr) return json(500, { error: 'Could not update the account.' });
       await admin.auth.admin.updateUserById(user_id, { ban_duration: suspend ? '876000h' : 'none' });
-      if (suspend) await admin.rpc('revoke_user_sessions', { p_user: user_id });
+      if (suspend) await admin.rpc('revoke_user_sessions', { p_user: user_id });       // signed out everywhere, right now
       await admin.from('audit_log').insert({ actor: me.id, action: suspend ? 'suspend_user' : 'reactivate_user', table_name: 'profiles', record_id: user_id, new_data: { email: t.email } }).then(() => null, () => null);
       return json(200, { ok: true, suspended: suspend });
     }
@@ -149,6 +141,7 @@ Deno.serve(async (req) => {
       await admin.rpc('revoke_user_sessions', { p_user: user_id });
       const { error: dErr } = await admin.auth.admin.deleteUser(user_id);
       if (dErr) {
+        // the person has sales, stock entries or deliveries on record: those must be kept, so the account is closed instead
         await admin.from('profiles').update({ is_active: false }).eq('id', user_id);
         await admin.auth.admin.updateUserById(user_id, { ban_duration: '876000h' });
         await admin.from('audit_log').insert({ actor: me.id, action: 'archive_user', table_name: 'profiles', record_id: user_id, new_data: { email: t.email, name: t.full_name } }).then(() => null, () => null);
