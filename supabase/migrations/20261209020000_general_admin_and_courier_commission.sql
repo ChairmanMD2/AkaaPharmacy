@@ -6,6 +6,7 @@ DECLARE
   v_general_admin uuid;
   v_general_role uuid;
   v_admin_role uuid;
+  v_assistant_role uuid;
   v_other_ids uuid[];
 BEGIN
   SELECT p.id INTO v_general_admin
@@ -28,8 +29,13 @@ BEGIN
   WHERE lower(title) = 'administrator' AND is_system
   LIMIT 1;
 
-  IF v_general_role IS NULL OR v_admin_role IS NULL THEN
-    RAISE EXCEPTION 'The protected General administrator and Administrator job titles must exist.';
+  SELECT id INTO v_assistant_role
+  FROM public.staff_job_roles
+  WHERE lower(title) = 'admin assistant' AND is_active
+  LIMIT 1;
+
+  IF v_general_role IS NULL OR v_admin_role IS NULL OR v_assistant_role IS NULL THEN
+    RAISE EXCEPTION 'The protected General administrator, Administrator and Admin Assistant job titles must exist.';
   END IF;
 
   SELECT coalesce(array_agg(id), array[]::uuid[]) INTO v_other_ids
@@ -41,9 +47,10 @@ BEGIN
   SET role = 'admin', job_role_id = v_general_role, is_active = true, updated_at = now()
   WHERE id = v_general_admin;
 
-  -- The Administrator title is now a restricted staff title, not a second super-admin role.
+  -- Temporarily move the remaining accounts to a non-admin title so the database's
+  -- protected-title trigger can safely change the old Administrator title's access family.
   UPDATE public.profiles
-  SET role = 'cashier', job_role_id = v_admin_role, updated_at = now()
+  SET role = 'cashier', job_role_id = v_assistant_role, updated_at = now()
   WHERE id <> v_general_admin AND (role = 'admin' OR job_role_id = v_admin_role);
 
   UPDATE public.staff_job_roles
@@ -52,8 +59,12 @@ BEGIN
       updated_at = now()
   WHERE id = v_admin_role;
 
-  -- Clear the former all-access role template. No duties are presumed for these accounts.
+  -- Clear the former all-access role template, then return former administrators to
+  -- the now-restricted Administrator title with individually managed duties.
   DELETE FROM public.staff_job_role_permissions WHERE job_role_id = v_admin_role;
+  UPDATE public.profiles
+  SET job_role_id = v_admin_role, updated_at = now()
+  WHERE id = ANY(v_other_ids);
 
   IF EXISTS (SELECT 1 FROM public.profiles WHERE role = 'admin' AND id <> v_general_admin) THEN
     RAISE EXCEPTION 'Unexpected additional unrestricted administrator account remains.';
