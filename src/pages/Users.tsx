@@ -443,7 +443,7 @@ function JobRoleEditor({ role, roles, busy, onClose, onSave }: {
     <Modal title={role.id ? `Edit job title · ${role.title}` : 'Create job title'} wide onClose={onClose}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button variant="primary" loading={busy} disabled={!f.title.trim() || loading} onClick={() => onSave(f)}>Save title and duties</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Job title *"><Input autoFocus maxLength={80} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
+        <Field label="Job title *" hint={role.is_system && role.base_role === 'admin' ? 'This reserved General administrator title cannot be renamed.' : undefined}><Input autoFocus maxLength={80} disabled={role.is_system && role.base_role === 'admin'} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
         <Field label="Application access family" hint={lockedAdmin ? 'Unrestricted administrator access is protected.' : role.staff_count > 0 ? 'Reassign staff before changing this title’s access family.' : 'This selects the underlying server authorization family.'}>
           <Select value={f.base_role} disabled={lockedAdmin || role.staff_count > 0} onChange={(e) => changeBaseRole(e.target.value as Role)}>
             {lockedAdmin && <option value="admin">Administrator</option>}
