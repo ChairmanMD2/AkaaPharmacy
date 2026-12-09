@@ -465,7 +465,7 @@ function JobRoleEditor({ role, roles, busy, onClose, onSave }: {
         {lockedAdmin && <p className="mt-2 text-xs text-warn">Administrator job titles keep full access. Their duties cannot be reduced in this editor.</p>}
         {loading ? <Spinner /> : (
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            {Object.entries(groups).map(([module,list]) => (
+            {Object.entries(groups as Record<string, any[]>).map(([module,list]) => (
               <section key={module} className="rounded-lg border border-line bg-surface p-3">
                 <h3 className="mb-2 text-sm font-semibold">{module}</h3>
                 <div className="space-y-2">
