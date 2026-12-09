@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { useAuth } from '../lib/auth';
 import { db, getMeta } from '../lib/db';
 import { errMsg, supabase } from '../lib/supabase';
 import { useAsync } from '../lib/hooks';
 import { pullSettings } from '../lib/sync';
-import { Button, Card, ErrorBox, Field, Input, PageHeader, Spinner } from '../components/ui';
+import { Button, Card, ErrorBox, Field, Input, PageHeader, Select, Spinner } from '../components/ui';
 import { useToast } from '../components/toast';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { paystackConfigured } from '../lib/paystack';
@@ -24,8 +25,13 @@ const KEYS: { key: string; label: string; hint?: string; number?: boolean }[] = 
 
 export default function Settings() {
   const toast = useToast();
+  const { profile } = useAuth();
   const [vals, setVals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [commissionMode, setCommissionMode] = useState<'percentage' | 'fixed'>('percentage');
+  const [commissionRate, setCommissionRate] = useState('50');
+  const [commissionFixed, setCommissionFixed] = useState('');
+  const [commissionBusy, setCommissionBusy] = useState(false);
   const [pol, setPol] = useState<Record<string, { allowed: boolean; max_pct: string }>>({ cashier: { allowed: true, max_pct: '10' }, pharmacist: { allowed: true, max_pct: '30' } });
   const pendingCount = useLiveQuery(() => db.pending_sales.where('status').anyOf('pending', 'syncing', 'error').count(), [], 0);
   const s = useAsync(async () => {
@@ -35,6 +41,11 @@ export default function Settings() {
     (data ?? []).forEach((r: any) => (v[r.key] = typeof r.value === 'object' ? JSON.stringify(r.value) : String(r.value ?? '')));
     const raw = (data ?? []).find((r: any) => r.key === 'discount_policy')?.value;
     setPol({ cashier: { allowed: policyFor('cashier', { discount_policy: raw }).allowed, max_pct: String(policyFor('cashier', { discount_policy: raw }).max_pct) }, pharmacist: { allowed: policyFor('pharmacist', { discount_policy: raw }).allowed, max_pct: String(policyFor('pharmacist', { discount_policy: raw }).max_pct) } });
+    const commission = (data ?? []).find((r: any) => r.key === 'courier_commission_config')?.value as any;
+    const legacyRate = Number(v.courier_commission_rate ?? 0.5);
+    setCommissionMode(commission?.mode === 'fixed' ? 'fixed' : 'percentage');
+    setCommissionRate(String(Math.round(Number(commission?.rate ?? legacyRate) * 100)));
+    setCommissionFixed(commission?.fixed_amount == null ? '' : String(commission.fixed_amount));
     setVals(v);
     return v;
   }, []);
@@ -47,6 +58,22 @@ export default function Settings() {
       const ok = await paystackConfigured();
       setPsStatus(ok ? { ok: true, text: 'Paystack is connected. You can switch it on.' } : { ok: false, text: 'Paystack is not connected yet. Your technical support must finish the connection first.' });
     } catch (e: any) { setPsStatus({ ok: false, text: e?.message || 'Could not check the connection right now.' }); }
+  };
+
+  const saveCommission = async () => {
+    if (profile?.role !== 'admin') return toast('Only the General administrator can change courier commission.', 'error');
+    const rate = Number(commissionRate);
+    const fixed = commissionFixed.trim() === '' ? 0 : Number(commissionFixed);
+    if (!Number.isFinite(rate) || rate <= 0 || rate > 100) return toast('Enter a percentage greater than 0 and no more than 100.', 'error');
+    if (commissionMode === 'fixed' && (!Number.isFinite(fixed) || fixed <= 0)) return toast('Enter the agreed fixed amount per successful delivery.', 'error');
+    setCommissionBusy(true);
+    const { error } = await supabase.rpc('admin_save_courier_commission_config', {
+      p_mode: commissionMode, p_rate: rate / 100, p_fixed_amount: fixed,
+    });
+    setCommissionBusy(false);
+    if (error) return toast(errMsg(error), 'error');
+    await s.reload();
+    toast('Courier and rider commission rule saved. It applies to deliveries completed after this change; previous commissions remain unchanged.');
   };
 
   const save = async () => {
@@ -79,6 +106,23 @@ export default function Settings() {
           <div className="mt-4 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>Save settings</Button></div>
         </Card>
       )}
+      {profile?.role === 'admin' && <Card className="mt-4 p-4 text-sm">
+        <h2 className="mb-1 font-semibold">Courier & rider commission</h2>
+        <p className="text-muted">Choose the amount paid for each successfully delivered order. Percentage mode applies to the delivery fee (not the medicine order value). Fixed mode uses the agreed naira amount per successful delivery. Only the General administrator can save this rule.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <Field label="Commission method">
+            <Select value={commissionMode} onChange={(e) => setCommissionMode(e.target.value as 'percentage' | 'fixed')}>
+              <option value="percentage">Percentage of delivery fee</option>
+              <option value="fixed">Agreed fixed amount per delivery</option>
+            </Select>
+          </Field>
+          {commissionMode === 'percentage'
+            ? <Field label="Commission (%)" hint="The current agreed rate is 50%."><Input inputMode="decimal" value={commissionRate} onChange={(e) => setCommissionRate(e.target.value.replace(/[^\\d.]/g, ''))} /></Field>
+            : <Field label="Agreed fixed amount per successful delivery (₦)" hint="Enter the amount agreed with the courier or rider. No amount is assumed until you save it."><Input inputMode="decimal" value={commissionFixed} onChange={(e) => setCommissionFixed(e.target.value.replace(/[^\\d.]/g, ''))} placeholder="e.g. 500" /></Field>}
+        </div>
+        <div className="mt-3 flex justify-end"><Button variant="primary" loading={commissionBusy} onClick={saveCommission}>Save commission rule</Button></div>
+        <p className="mt-2 text-xs text-muted">The rule is saved and audited centrally. Existing earned or paid commission records are not recalculated.</p>
+      </Card>}
       <Card className="mt-4 p-4 text-sm">
         <h2 className="mb-1 font-semibold">Automatic transaction receipts</h2>
         <p className="text-muted">Every new sale and customer order receives a server-generated reference in the format <b>AP/DD/MM/YY/NNNNN</b>. The number is incremental across the pharmacy and is recorded with the transaction timestamp. Staff no longer need to type a receipt number. Older paper references remain in historical records.</p>
