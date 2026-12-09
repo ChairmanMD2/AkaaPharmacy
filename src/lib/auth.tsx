@@ -84,7 +84,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refresh = () => { void loadProfile(session); };
     const channel = supabase.channel('staff-access-' + profile.id)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: 'id=eq.' + profile.id }, refresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_permission_assignments', filter: 'user_id=eq.' + profile.id }, refresh);
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_permission_assignments', filter: 'user_id=eq.' + profile.id }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'staff_permission_profiles', filter: 'user_id=eq.' + profile.id }, refresh);
     if (profile.job_role_id) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table: 'staff_job_role_permissions', filter: 'job_role_id=eq.' + profile.job_role_id }, refresh);
     }
