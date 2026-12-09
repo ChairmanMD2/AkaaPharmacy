@@ -33,6 +33,9 @@ const Audit = lazy(() => import('./pages/Audit'));
 const FinancialLedger = lazy(() => import('./pages/FinancialLedger'));
 const TransactionAudit = lazy(() => import('./pages/TransactionAudit'));
 const CustomerShop = lazy(() => import('./pages/CustomerShop'));
+const Landing = lazy(() => import('./pages/Landing'));
+const Chat = lazy(() => import('./pages/Chat'));
+const SiteContent = lazy(() => import('./pages/SiteContent'));
 const PaymentPopupReturn = lazy(() => import('./shop/PaymentPopupReturn'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
@@ -49,6 +52,8 @@ function Gate() {
   // The customer storefront lives at /shop and has its own sign-in; staff and courier screens never render here.
   if (window.opener && window.location.pathname.startsWith('/shop/payment-return')) return <Suspense fallback={<Spinner label="Confirming payment…" />}><PaymentPopupReturn /></Suspense>;
   if (window.location.pathname.startsWith('/shop')) return <Suspense fallback={<Spinner label="Loading shop…" />}><CustomerShop /></Suspense>;
+  // Visitors see the welcome page at the site address; staff sign in at /login.
+  if (!session && !profile && window.location.pathname === '/' && !window.matchMedia('(display-mode: standalone)').matches) return <Suspense fallback={<Spinner label="Loading…" />}><Landing /></Suspense>;
   if (!session && !profile) return <Login />;
   if (!profile) return <Spinner label="Loading your account…" />;
   if (profile.role === 'customer') return <Navigate to="/shop" replace />;
@@ -88,6 +93,8 @@ function Gate() {
           <Route path="audit" element={<Guard feature="history"><Audit /></Guard>} />
           <Route path="financial-ledger" element={<Guard feature="financial_ledger"><FinancialLedger /></Guard>} />
           <Route path="transaction-audit" element={<Guard feature="history"><TransactionAudit /></Guard>} />
+          <Route path="chat" element={<Guard feature="chat"><Chat /></Guard>} />
+          <Route path="site" element={<Guard feature="site_content"><SiteContent /></Guard>} />
           <Route path="users" element={<Guard feature="users"><Users /></Guard>} />
           <Route path="system" element={<Guard feature="system"><System /></Guard>} />
           <Route path="settings" element={<Guard feature="settings"><Settings /></Guard>} />

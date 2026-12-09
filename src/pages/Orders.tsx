@@ -35,6 +35,7 @@ export default function Orders() {
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<null | { id: string; name: string; phone: string; email: string }>(null);
   const [params, setParams] = useSearchParams();
   const { profile } = useAuth();
   // Notifications link straight to an order: /orders?open=<id>
@@ -81,17 +82,18 @@ export default function Orders() {
           </Table>
         )}
       </Card>
-      {creating && <NewOrder onClose={() => setCreating(false)} onCreated={(id) => { setCreating(false); orders.reload(); setOpenId(id); }} />}
+      {creating && <NewOrder onClose={() => setCreating(false)} onCreated={(id, contact) => { setCreating(false); orders.reload(); setOpenId(id); if (contact.phone || contact.email) setNotice({ id, ...contact }); }} />}
+      {notice && <TellCustomer {...notice} onClose={() => setNotice(null)} />}
       {openId && <OrderDrawer id={openId} onClose={() => setOpenId(null)} onChanged={orders.reload} />}
     </>
   );
 }
 
 // ───────────── new order ─────────────
-function NewOrder({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+function NewOrder({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string, contact: { name: string; phone: string; email: string }) => void }) {
   const toast = useToast();
   const drugs = useLiveQuery(() => db.drugs.toArray(), [], [] as Drug[]);
-  const [f, setF] = useState({ customer_name: '', customer_phone: '', delivery_address: '', delivery_notes: '', fulfilment: 'delivery', payment_mode: 'prepaid', channel: 'phone', delivery_fee: '' });
+  const [f, setF] = useState({ customer_name: '', customer_phone: '', customer_email: '', delivery_address: '', delivery_notes: '', fulfilment: 'delivery', payment_mode: 'prepaid', channel: 'phone', delivery_fee: '' });
   const [lines, setLines] = useState<{ drug: Drug; qty: number }[]>([]);
   const [find, setFind] = useState('');
   const [busy, setBusy] = useState(false);
@@ -106,18 +108,20 @@ function NewOrder({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
     if (!lines.length) return toast('Add at least one product.', 'error');
     if (f.fulfilment === 'delivery' && (!f.customer_phone.trim() || !f.delivery_address.trim())) return toast('Delivery needs a phone number and address.', 'error');
     setBusy(true);
-    const { data, error } = await supabase.rpc('create_order', { p_order: { ...f, delivery_fee: fee, items: lines.map((l) => ({ drug_id: l.drug.id, quantity: l.qty })) } });
+    const { customer_email, ...orderFields } = f;
+    const { data, error } = await supabase.rpc('create_order', { p_order: { ...orderFields, delivery_fee: fee, items: lines.map((l) => ({ drug_id: l.drug.id, quantity: l.qty })) } });
     setBusy(false);
     if (error) return toast(errMsg(error), 'error');
     toast('Order created.');
-    onCreated(data as string);
+    onCreated(data as string, { name: f.customer_name.trim(), phone: f.customer_phone.trim(), email: f.customer_email.trim() });
   };
 
   return (
     <Modal title="New order" wide onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} onClick={submit}>Create order · {money(sub + fee)}</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Customer name *"><Input value={f.customer_name} onChange={(e) => set('customer_name', e.target.value)} autoFocus /></Field>
-        <Field label="Phone"><Input value={f.customer_phone} onChange={(e) => set('customer_phone', e.target.value)} /></Field>
+        <Field label="Phone / WhatsApp"><Input value={f.customer_phone} onChange={(e) => set('customer_phone', e.target.value)} /></Field>
+        <Field label="Email (to send the order details)" className="sm:col-span-2"><Input type="email" value={f.customer_email} onChange={(e) => set('customer_email', e.target.value)} /></Field>
         <Field label="Fulfilment"><Select value={f.fulfilment} onChange={(e) => set('fulfilment', e.target.value)}><option value="delivery">Delivery</option><option value="pickup">Customer pickup</option></Select></Field>
         <Field label="Payment"><Select value={f.payment_mode} onChange={(e) => set('payment_mode', e.target.value)}><option value="prepaid">Pay before dispatch</option><option value="cod">Cash on delivery / pickup</option></Select></Field>
         {f.fulfilment === 'delivery' && <>
@@ -410,6 +414,44 @@ function DispatchModal({ order, onClose, act }: { order: any; onClose: () => voi
         </Field>
         {riders.data && !riders.data.some((r) => (provider === 'own_rider' ? r.role === 'rider' : r.role === 'courier')) && <p className="text-xs text-warn">No active {provider === 'own_rider' ? 'riders' : 'couriers'} yet. An administrator can add them under Users.</p>}
       </div>
+    </Modal>
+  );
+}
+
+
+// ───────────── tell the customer about an order the pharmacy placed for them ─────────────
+const waDigits = (phone: string) => phone.replace(/\D/g, '').replace(/^0/, '234');
+
+/** Offers a ready-written message by WhatsApp (when there is a number) or email, so the customer always hears from us. */
+function TellCustomer({ id, name, phone, email, onClose }: { id: string; name: string; phone: string; email: string; onClose: () => void }) {
+  const toast = useToast();
+  const info = useAsync(async () => {
+    const { data, error } = await supabase.from('orders').select('order_no,total,delivery_fee,fulfilment,pickup_code,delivery_address').eq('id', id).maybeSingle();
+    if (error) throw error;
+    return data as any;
+  }, [id]);
+  const o = info.data;
+  const first = name.split(' ')[0] || 'there';
+  const text = !o ? '' : [
+    `Hello ${first}, your order ${o.order_no} has been received at AKAA PHARMACY.`,
+    `Total: ${money(o.total)}${Number(o.delivery_fee) > 0 ? ` (includes delivery ${money(o.delivery_fee)})` : ''}.`,
+    o.fulfilment === 'pickup'
+      ? `Collect it at the pharmacy when we tell you it is ready.${o.pickup_code ? ` Pickup code: ${o.pickup_code}. Show this code (you can share it with someone collecting for you).` : ''}`
+      : `We will deliver to: ${o.delivery_address}. You will be given a delivery code when your order is on its way.`,
+    'Thank you for choosing AKAA PHARMACY.',
+  ].join('\n');
+  return (
+    <Modal title="Tell the customer" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      {!o ? <Spinner /> : <>
+        <p className="text-sm text-muted">The customer should hear about this order. Choose how to send it.</p>
+        <pre className="mt-3 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface2 p-3 text-xs">{text}</pre>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {phone && <a href={`https://wa.me/${waDigits(phone)}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"><Button variant="primary">Send on WhatsApp</Button></a>}
+          {email && <a href={`mailto:${email}?subject=${encodeURIComponent('Your AKAA PHARMACY order ' + o.order_no)}&body=${encodeURIComponent(text)}`}><Button variant={phone ? 'secondary' : 'primary'}>Send by email</Button></a>}
+          <Button onClick={async () => { try { await navigator.clipboard.writeText(text); toast('Message copied.'); } catch { toast('Copy is not available here.', 'error'); } }}>Copy message</Button>
+        </div>
+        <p className="mt-3 text-xs text-muted">WhatsApp and email open on this device with the message ready to send. Fully automatic sending needs a WhatsApp Business or email service account to be connected.</p>
+      </>}
     </Modal>
   );
 }

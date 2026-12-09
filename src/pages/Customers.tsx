@@ -5,6 +5,10 @@ import { useToast } from '../components/toast';
 import { useOnline } from '../lib/hooks';
 import { supabase, errMsg } from '../lib/supabase';
 import { fmtDateTime } from '../lib/format';
+import { useSearchParams } from 'react-router-dom';
+import { useAuth } from '../lib/auth';
+import { Tabs } from '../components/ui';
+import AppAccounts from './customers/AppAccounts';
 
 type Customer = {
   id: string;
@@ -35,6 +39,9 @@ const emptyForm: CustomerForm = {
 
 export default function Customers() {
   const toast = useToast();
+  const { profile } = useAuth();
+  const [params] = useSearchParams();
+  const [section, setSection] = useState<'directory' | 'app'>(params.get('tab') === 'requests' ? 'app' : 'directory');
   const online = useOnline();
   const [rows, setRows] = useState<Customer[]>([]);
   const [query, setQuery] = useState('');
@@ -144,6 +151,9 @@ export default function Customers() {
         actions={<Button variant="primary" onClick={openAdd} disabled={!online}><Plus size={16} />Add customer</Button>}
       />
 
+      <Tabs value={section} onChange={setSection} tabs={[{ id: 'directory', label: 'Customer records' }, { id: 'app', label: 'App accounts & requests' }]} />
+      {section === 'app' && <AppAccounts isAdmin={profile?.role === 'admin'} initialTab={params.get('tab') === 'requests' ? 'requests' : undefined} />}
+      {section === 'directory' && <>
       <Card className="p-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <SearchInput value={query} onChange={setQuery} placeholder="Search name, phone, email or address…" className="min-w-52 flex-1" />
@@ -182,6 +192,7 @@ export default function Customers() {
         </div>
       </Card>
 
+      </>}
       {modalOpen && (
         <Modal
           title={editing ? 'Edit customer record' : 'Add customer'}

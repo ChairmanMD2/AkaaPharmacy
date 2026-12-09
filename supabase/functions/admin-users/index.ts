@@ -10,7 +10,7 @@ const cors = {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const ROLES = ['admin', 'pharmacist', 'cashier', 'inventory_officer', 'courier', 'rider'];
+const ROLES = ['admin', 'pharmacist', 'cashier', 'inventory_officer', 'courier', 'rider', 'customer'];   // 'customer' = a shop app account
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'; // no look-alike characters
 
 function tempPassword(len = 12): string {

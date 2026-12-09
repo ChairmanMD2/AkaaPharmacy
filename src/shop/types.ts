@@ -33,5 +33,5 @@ export type PaymentInfo = {
 };
 export type ShopConfig = { delivery_fee: number | null; pickup_enabled: boolean };
 export type PayMethod = 'bank_transfer' | 'demo' | 'paystack';
-export type ShopTab = 'shop' | 'cart' | 'orders' | 'account';
+export type ShopTab = 'shop' | 'cart' | 'orders' | 'help' | 'account';
 export type Cart = Record<string, number>;

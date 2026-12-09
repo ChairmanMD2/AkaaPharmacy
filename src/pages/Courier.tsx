@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, CheckCircle2, Download, LogOut, MapPin, Navigation, Phone, Radio, WifiOff } from 'lucide-react';
+import { Check, CheckCircle2, Download, LogOut, MapPin, MessagesSquare, Navigation, Phone, Radio, Truck, Wallet, WifiOff } from 'lucide-react';
+import { NotificationBell } from '../components/NotificationBell';
+import { useNotifications } from '../lib/notifications';
+import { ChatPanel } from '../chat/ChatPanel';
 import { useAuth } from '../lib/auth';
 import { errMsg, supabase } from '../lib/supabase';
 import { useAsync, useOnline } from '../lib/hooks';
@@ -28,6 +31,10 @@ export default function Courier() {
   const [failText, setFailText] = useState('');
   const [share, setShare] = useState(true);
   const [installEvt, setInstallEvt] = useState<any>(null);
+  const [tab, setTab] = useState<'jobs' | 'earnings' | 'chat'>('jobs');
+  const [teamRoom, setTeamRoom] = useState<string | null>(null);
+  const alerts = useNotifications(profile?.id, (n) => toast(n.title + (n.body ? ' — ' + n.body : ''), n.severity === 'urgent' || n.severity === 'warning' ? 'error' : 'info'));
+  useEffect(() => { if (tab === 'chat' && !teamRoom && online) void supabase.rpc('chat_team_room').then(({ data }) => { if (data) setTeamRoom(data as string); }); }, [tab, teamRoom, online]);
 
   // Install as its own app ("AKAA PHARMACY Courier") rather than the full pharmacy app.
   useEffect(() => {
@@ -88,13 +95,15 @@ export default function Courier() {
         <div><p className="text-base font-semibold leading-tight">AKAA PHARMACY Courier</p><p className="text-xs text-white/80">{profile?.full_name}</p></div>
         <div className="flex items-center gap-2">
           {!online && <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-1 text-xs"><WifiOff size={12} />Offline</span>}
+          {alerts.available && <NotificationBell tone="staff" items={alerts.items} unread={alerts.unread} onRead={(ids) => void alerts.markRead(ids)} onOpen={(n) => { if (n.link?.startsWith('/chat')) setTab('chat'); }} />}
           {installEvt && <Button size="sm" onClick={async () => { installEvt.prompt(); await installEvt.userChoice?.catch(() => null); setInstallEvt(null); }}><Download size={14} />Install</Button>}
           <button aria-label="Sign out" onClick={signOut} className="rounded-lg p-2 hover:bg-white/15"><LogOut size={18} /></button>
         </div>
       </header>
 
-      <main className="flex-1 space-y-3 p-3 sm:p-4">
-        <Card className="p-3">
+      <main className="flex-1 space-y-3 p-3 pb-24 sm:p-4 sm:pb-24">
+        {tab === 'chat' && <Card className="h-[calc(100vh-11rem)] min-h-[20rem] overflow-hidden">{teamRoom && profile ? <ChatPanel roomId={teamRoom} meId={profile.id} onError={(m) => toast(m, 'error')} /> : <p className="p-6 text-center text-sm text-muted">{online ? 'Opening chat…' : 'Chat needs a connection.'}</p>}</Card>}
+        {tab === 'earnings' && <Card className="p-3">
           <div className="mb-2 flex items-center justify-between"><b className="text-sm">Delivery performance & earnings</b><Badge tone="ok">{deliveredCount} successful</Badge></div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-lg bg-surface2 p-2"><p className="text-[11px] text-muted">Delivered</p><b className="text-lg tnum">{deliveredCount}</b></div>
@@ -109,7 +118,8 @@ export default function Courier() {
           </div>
           {reviews.length > 0 && <ul className="mt-2 space-y-1 border-t border-line pt-2">{reviews.slice(0,3).map((r:any)=><li key={r.id} className="flex justify-between gap-2 text-xs"><span>{'★'.repeat(Number(r.rating))}{'☆'.repeat(5-Number(r.rating))} {r.comment || 'Customer rating'}</span><span className="shrink-0 text-muted">{fmtDateTime(r.created_at)}</span></li>)}</ul>}
           {performance.error && <p className="mt-2 text-xs text-warn">Earnings and ratings could not refresh. Your delivery tasks remain available.</p>}
-        </Card>
+        </Card>}
+        {tab === 'jobs' && <>
         {onRoad.length > 0 && (
           <Card className="flex items-center justify-between gap-3 p-3 text-sm">
             <span className="flex items-center gap-2"><Radio size={16} className={tracking.state === 'tracking' ? 'text-ok' : 'text-warn'} />
@@ -153,9 +163,19 @@ export default function Courier() {
             )}
           </>
         )}
+        </>}
         <p className="pb-4 pt-2 text-center text-[11px] text-muted">Keep this app open with the screen on while you ride so your location reaches the pharmacy. Not installed? In Chrome tap ⋮ then “Install app” or “Add to Home screen”.</p>
       </main>
 
+      <nav aria-label="Courier navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5 backdrop-blur">
+        <div className="mx-auto grid max-w-3xl grid-cols-3 gap-1 px-2">
+          {([['jobs', 'Deliveries', Truck], ['earnings', 'Earnings', Wallet], ['chat', 'Chat', MessagesSquare]] as const).map(([k, l, Icon]) => (
+            <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined} className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold ${tab === k ? 'text-brand' : 'text-muted'}`}>
+              <span className="relative"><Icon size={20} />{k === 'jobs' && active.length > 0 && <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-bad px-1 text-[9px] text-white">{active.length}</span>}</span>{l}
+            </button>
+          ))}
+        </div>
+      </nav>
       {deliver && <SignOff job={deliver} online={online} onClose={() => setDeliver(null)} onDone={() => { setDeliver(null); jobs.reload(); }} />}
       {fail && (
         <Modal title="Could not deliver" onClose={() => setFail(null)} footer={<><Button onClick={() => setFail(null)}>Cancel</Button><Button variant="danger" disabled={!failText.trim()} onClick={() => step(fail, 'failed', failText)}>Mark failed</Button></>}>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Cloud, CloudOff, PackageCheck, ShieldCheck, ShoppingBag, ShoppingCart, UserRound } from 'lucide-react';
+import { Cloud, CloudOff, MessageCircle, PackageCheck, ShieldCheck, ShoppingBag, ShoppingCart, UserRound } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useOnline } from '../lib/hooks';
 import { db, type CustomerDraft } from '../lib/db';
@@ -11,6 +11,7 @@ import { Catalog } from '../shop/Catalog';
 import { Checkout, type CheckoutSubmit } from '../shop/Checkout';
 import { Orders } from '../shop/OrderList';
 import { Account } from '../shop/Account';
+import { Help } from '../shop/Help';
 import { useCart } from '../shop/useCart';
 import { useShopData } from '../shop/useShopData';
 import { fmt } from '../shop/format';
@@ -23,7 +24,7 @@ import type { Order, PayMethod, ShopTab } from '../shop/types';
 const STAFF_SHOP_ROLES = ['admin', 'pharmacist', 'cashier', 'inventory_officer', 'courier', 'rider'];
 const tabFromHash = (): ShopTab => {
   const v = window.location.hash.slice(1);
-  return v === 'cart' || v === 'checkout' ? 'cart' : v === 'orders' || v === 'account' ? v : 'shop';
+  return v === 'cart' || v === 'checkout' ? 'cart' : v === 'orders' || v === 'account' || v === 'help' ? v : 'shop';
 };
 
 export default function CustomerShop() {
@@ -209,7 +210,7 @@ export default function CustomerShop() {
     );
   }
 
-  const navItems = [['shop', 'Shop', ShoppingBag], ['orders', 'Orders', PackageCheck], ['cart', 'Cart', ShoppingCart], ['account', 'Account', UserRound]] as const;
+  const navItems = [['shop', 'Shop', ShoppingBag], ['orders', 'Orders', PackageCheck], ['cart', 'Cart', ShoppingCart], ['help', 'Help', MessageCircle], ['account', 'Account', UserRound]] as const;
   const activeOrders = data.orders.filter((o) => !['delivered', 'cancelled', 'returned'].includes(o.status)).length;
 
   return (
@@ -237,6 +238,7 @@ export default function CustomerShop() {
           info={data.paymentInfo} queuedPaymentIds={data.queuedPaymentIds} pharmacyAddress={PHARMACY.addresses[0]}
           onRefresh={() => { void data.refreshOrders(); void data.refreshDrafts(); }} onRetryDraft={retryDraft} onDiscardDraft={discardDraft}
           onPay={(o, m, r) => void payOrder(o, m, r)} onCancel={(o) => void cancelOrder(o)} onReorder={reorder} onRate={(o, r, c) => void rate(o, r, c)} onEditItems={editItems} onCopy={(v, l) => void copy(v, l)} onShop={() => go('shop')} />}
+        {tab === 'help' && <Help meId={profile.id} online={online} notify={notify} />}
         {tab === 'account' && <Account key={profile.id + (profile.full_name || '') + (profile.phone || '')} name={profile.full_name || ''} phone={profile.phone || ''} email={profile.email || ''} staff={staff} online={online} saving={profileSaving}
           addresses={data.addresses} refunds={data.refunds} refundsLoading={data.refundsLoading} refundsError={data.refundsError} refundsCachedAt={data.refundsCachedAt}
           onSaveProfile={(n, p) => void saveProfile(n, p)} onDeleteAddress={(id) => void data.deleteAddress(id)} onRefreshRefunds={() => void data.refreshRefunds()}
@@ -249,7 +251,7 @@ export default function CustomerShop() {
         </button>
       )}
       <nav aria-label="Customer navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 backdrop-blur sm:hidden">
-        <div className="mx-auto grid max-w-xl grid-cols-4 gap-1">
+        <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
           {navItems.map(([k, label, Icon]) => {
             const on = tab === k, badge = k === 'cart' ? cart.count : k === 'orders' ? activeOrders : 0;
             return (

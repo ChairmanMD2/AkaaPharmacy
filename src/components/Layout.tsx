@@ -6,7 +6,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3, CloudOff, Cloud, Command, CreditCard, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
   Settings as Cog, ShoppingCart, Sun, Truck, Users, Wallet, ClipboardList, X, AlertTriangle, KeyRound, Coins, PackagePlus,
-  MapPinned, ServerCog, PauseCircle, PackageCheck, WalletCards, FileClock,
+  MapPinned, ServerCog, PauseCircle, PackageCheck, MessagesSquare, Megaphone, WalletCards, FileClock,
 } from 'lucide-react';
 import { PasswordForm } from './PasswordForm';
 import { useAuth } from '../lib/auth';
@@ -28,6 +28,7 @@ const NAV: NavDef[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, feature: 'dashboard', group: 'Today' },
   { to: '/pos', label: 'Point of Sale', icon: ShoppingCart, feature: 'pos', group: 'Today' },
   { to: '/orders', label: 'Orders', icon: ClipboardList, feature: 'orders', group: 'Today' },
+  { to: '/chat', label: 'Chat', icon: MessagesSquare, feature: 'chat', group: 'Today' },
   { to: '/deliveries', label: 'Deliveries', icon: Truck, feature: 'deliveries', group: 'Today' },
   { to: '/tracking', label: 'Live tracking', icon: MapPinned, feature: 'tracking', group: 'Today' },
   { to: '/inventory', label: 'Inventory', icon: Package, feature: 'inventory', group: 'Stock' },
@@ -45,6 +46,7 @@ const NAV: NavDef[] = [
   { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports', group: 'Oversight' },
   { to: '/audit', label: 'Audit trail', icon: ClipboardList, feature: 'history', group: 'Oversight' },
   { to: '/transaction-audit', label: 'Transaction flow audit', icon: FileClock, feature: 'history', group: 'Oversight' },
+  { to: '/site', label: 'Website & adverts', icon: Megaphone, feature: 'site_content', group: 'System' },
   { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings', group: 'System' },
   { to: '/system', label: 'System', icon: ServerCog, feature: 'system', group: 'System' },
 ];
