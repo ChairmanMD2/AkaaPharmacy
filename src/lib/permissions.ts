@@ -4,7 +4,8 @@ export type Feature =
   | 'dashboard' | 'pos' | 'inventory' | 'inventory_write' | 'wholesale' | 'receiving' | 'sales' | 'orders' | 'history'
   | 'credit_accounts' | 'deliveries' | 'tracking' | 'wishlist' | 'shifts' | 'expenses' | 'expenses_review'
   | 'reports' | 'users' | 'settings' | 'void' | 'verify_payment' | 'courier_app' | 'system' | 'pos_price_override' | 'services_manage'
-  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher' | 'shifts_manage' | 'sales_backdate' | 'customers_manage' | 'financial_ledger';
+  | 'stock_custody' | 'stock_custody_manage' | 'store_issuing_voucher' | 'shifts_manage' | 'sales_backdate' | 'customers_manage' | 'financial_ledger'
+  | 'orders_create' | 'orders_review' | 'stock_movement_full';
 
 const MAP: Record<Feature, Role[]> = {
   dashboard: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
@@ -16,6 +17,9 @@ const MAP: Record<Feature, Role[]> = {
   sales: ['admin', 'pharmacist', 'cashier'],
   credit_accounts: ['admin', 'pharmacist'],
   orders: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
+  orders_create: ['admin', 'pharmacist', 'cashier'],
+  orders_review: ['admin', 'pharmacist', 'cashier'],
+  stock_movement_full: ['admin', 'pharmacist', 'inventory_officer'],
   deliveries: ['admin', 'pharmacist', 'inventory_officer', 'rider', 'courier'],
   tracking: ['admin', 'pharmacist', 'inventory_officer'],
   wishlist: ['admin', 'pharmacist', 'cashier', 'inventory_officer'],
