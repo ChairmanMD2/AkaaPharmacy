@@ -1,8 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const root = process.cwd();
-const android = path.join(root, 'android');
+const android = path.join(process.cwd(), 'android');
 const app = path.join(android, 'app');
 const manifestPath = path.join(app, 'src/main/AndroidManifest.xml');
 
@@ -14,32 +13,36 @@ const permissions = [
   'android.permission.ACCESS_FINE_LOCATION',
 ];
 for (const permission of permissions) {
-  const tag = `<uses-permission android:name="${permission}" />`;
   if (!manifest.includes(`android:name="${permission}"`)) {
-    manifest = manifest.replace('<application', `    ${tag}\n    <application`);
+    manifest = manifest.replace('<application', `    <uses-permission android:name="${permission}" />\\n    <application`);
   }
 }
 
-const appTag = manifest.match(/<application\\b([^>]*)>/);
-if (!appTag) throw new Error('AndroidManifest.xml has no application element.');
-let appAttributes = appTag[1];
+const applicationStart = manifest.indexOf('<application');
+const applicationEnd = manifest.indexOf('>', applicationStart);
+if (applicationStart < 0 || applicationEnd < 0) throw new Error('AndroidManifest.xml has no application element.');
+let applicationTag = manifest.slice(applicationStart, applicationEnd + 1);
 for (const [name, value] of [
   ['android:allowBackup', 'false'],
   ['android:usesCleartextTraffic', 'false'],
   ['android:enableOnBackInvokedCallback', 'true'],
 ]) {
-  const escaped = name.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&');
-  const re = new RegExp(`\\s${escaped}="[^"]*"`);
-  if (re.test(appAttributes)) appAttributes = appAttributes.replace(re, ` ${name}="${value}"`);
-  else appAttributes += ` ${name}="${value}"`;
+  const attribute = new RegExp(name + '="[^"]*"');
+  if (attribute.test(applicationTag)) applicationTag = applicationTag.replace(attribute, `${name}="${value}"`);
+  else applicationTag = applicationTag.slice(0, -1) + ` ${name}="${value}">`;
 }
-manifest = manifest.replace(appTag[0], `<application${appAttributes}>`);
+manifest = manifest.slice(0, applicationStart) + applicationTag + manifest.slice(applicationEnd + 1);
 await writeFile(manifestPath, manifest);
 
-const stringsPath = path.join(app, 'src/main/res/values/strings.xml');
+const values = path.join(app, 'src/main/res/values');
+await mkdir(values, { recursive: true });
+const stringsPath = path.join(values, 'strings.xml');
 let strings = await readFile(stringsPath, 'utf8');
-if (/<string name="app_name">[\\s\\S]*?<\\/string>/.test(strings)) {
-  strings = strings.replace(/<string name="app_name">[\\s\\S]*?<\\/string>/, '<string name="app_name">AKAA PHARMACY</string>');
+const appNameStart = strings.indexOf('<string name="app_name">');
+if (appNameStart >= 0) {
+  const appNameEnd = strings.indexOf('</string>', appNameStart);
+  if (appNameEnd < 0) throw new Error('The app_name string resource is malformed.');
+  strings = strings.slice(0, appNameStart) + '<string name="app_name">AKAA PHARMACY</string>' + strings.slice(appNameEnd + '</string>'.length);
 } else {
   strings = strings.replace('</resources>', '    <string name="app_name">AKAA PHARMACY</string>\\n</resources>');
 }
@@ -67,7 +70,7 @@ const adaptive = `<?xml version="1.0" encoding="utf-8"?>
 await writeFile(path.join(res, 'mipmap-anydpi-v26/ic_launcher.xml'), adaptive);
 await writeFile(path.join(res, 'mipmap-anydpi-v26/ic_launcher_round.xml'), adaptive);
 
-const colorsPath = path.join(res, 'values/colors.xml');
+const colorsPath = path.join(values, 'colors.xml');
 let colors = '';
 try { colors = await readFile(colorsPath, 'utf8'); } catch (error) { if (error?.code !== 'ENOENT') throw error; }
 if (!colors) colors = '<?xml version="1.0" encoding="utf-8"?>\\n<resources>\\n</resources>\\n';
