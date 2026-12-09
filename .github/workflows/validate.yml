@@ -31,6 +31,9 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm install --no-audit --no-fund
+
+      - name: Restore customer storefront source
+        run: node scripts/restore-customer-payloads.mjs
       - name: Report dependency audit
         shell: bash
         run: |
