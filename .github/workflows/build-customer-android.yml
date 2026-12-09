@@ -87,6 +87,20 @@ jobs:
       - name: Run tests, type check and production web build
         run: npm run build
 
+      - name: Build customer-only Android web assets
+        run: |
+          npm run build:customer-android
+          echo 'Customer Android assets:'
+          find dist-customer/assets -maxdepth 1 -type f -printf '%f\\n' | sort
+          if find dist-customer/assets -maxdepth 1 -type f | grep -E '/(Dashboard|POS|Inventory|Orders|Users|Reports|Settings|StaffStock|Wholesale|System|Sales|Expenses|Shifts|Deliveries|Audit|FinancialLedger|TransactionAudit)-' ; then
+            echo 'Staff workspace module detected in customer-only build.'
+            exit 1
+          fi
+
+      - name: Inspect restored customer payment/navigation handling
+        run: |
+          grep -nE 'payment-return|window.location|history.pushState|popstate|Paystack' src/pages/CustomerShop.tsx | head -n 70 || true
+
       - name: Generate Capacitor Android project
         run: |
           npx cap add android
