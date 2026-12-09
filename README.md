@@ -20,6 +20,11 @@ build from `main`. There is no restore or patch step; everything under `src/` an
 Customer-order screens for staff live in `src/pages/Orders.tsx` and follow the same duty checks as the server
 (`orders_review`, `verify_payment`).
 
+## Install on a Windows PC
+The staff app is installable as it is: open the site in Chrome or Edge, click the install icon at the right of the address bar (or menu → *Install AKAA PHARMACY*). It then opens in its own window with a desktop shortcut and keeps the till working offline. A packaged `.exe` installer (Electron) is possible later; it is not needed for this.
+
+See [docs/FLOWS.md](docs/FLOWS.md) for how orders, payments, stock and notifications move between roles.
+
 ## Design priorities
 
 * **Primarily a computer app.** The main use is on the pharmacy's Windows counter PC and on office computers (keyboard and mouse, barcode scanner, thermal printer). Screens are designed desktop-first. Phone and tablet layouts are supported and kept usable (riders and quick admin checks), but desktop speed and ergonomics come first when there is a trade-off.
