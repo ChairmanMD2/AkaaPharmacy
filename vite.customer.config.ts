@@ -15,7 +15,7 @@ export default defineConfig({
     emptyOutDir: true,
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
-      input: 'customer.html',
+      input: { index: 'customer.html' },
     },
   },
 });
