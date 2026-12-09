@@ -1,22 +1,43 @@
-# AKAA PHARMACY customer app for Android
+# AKAA PHARMACY Customer Android App
 
-The customer storefront currently runs as a responsive web app/PWA at `/shop`. It can be packaged as an Android app; it is not an APK/AAB yet.
+The Android wrapper is configured as **AKAA PHARMACY**, package ID `com.akaapharmacy.customer`. It packages the actual customer storefront route (`/shop`) as local WebView assets; it does not open the staff dashboard and does not rely on a remote website URL as its application shell.
 
-## Recommended route: Capacitor
+## Build architecture
 
-1. Keep the customer storefront as its own app entry/route and confirm checkout, Paystack return/deep links, profile, delivery status, and browser/Android Back behaviour first.
-2. Add Capacitor to the Vite project, create a dedicated Android application ID (for example `com.akaapharmacy.customer`), and generate the native Android project.
-3. Configure the customer app launch route, app name, green Rx-cross icon, splash screen, status/navigation bars, Android Back handling, and HTTPS app links for Paystack callbacks.
-4. Build the web assets, sync them into Android, and open the Android project in Android Studio. Add Firebase Cloud Messaging only if push notifications are required.
-5. Test on real Android phones: fresh install, sign-in, saved address, cart persistence, bank transfer, Paystack success/cancel/failure, order status, and offline/no-signal states.
-6. Produce a signed APK for direct testing. For Google Play, generate a signed Android App Bundle (AAB), protect the upload keystore, complete the Play Console store listing, privacy/data-safety declarations, screenshots, and testing track.
+- Capacitor 9.1.1 with the Android platform and App plugin.
+- Vite restores the checked-in compressed customer storefront source before building.
+- Native launch is redirected to `/shop`.
+- The compiled customer storefront is bundled into the APK. Product browsing UI and cached browser data can load without a connection; account authentication, live stock, order submission, Paystack, delivery updates and location synchronization still need connectivity.
+- The native Android Back action navigates back through WebView history and returns to the shop home before exiting.
+- Paystack continues using the existing server-side `paystack-init`, verification and webhook flow. No Paystack secret key is included in the APK.
+- The public Supabase client key is used in the client bundle; database access continues to depend on Supabase RLS and server-side permission checks.
 
-## Alternative: Trusted Web Activity (TWA)
+## Automated test APK
 
-A TWA can wrap the hosted PWA with less native code, but it depends on a well-configured web manifest, HTTPS, Android Digital Asset Links (`/.well-known/assetlinks.json`), and a compatible browser. It is suitable when the customer app remains primarily web-based.
+GitHub Actions workflow: `.github/workflows/build-customer-android.yml`.
 
-## Current status
+It restores the customer source, runs the normal project build (Vitest, TypeScript and Vite), creates/synchronizes the Capacitor Android project and builds a debug APK. The APK is uploaded as a downloadable workflow artifact named `akaa-pharmacy-customer-debug-apk`.
 
-- The responsive customer website/PWA exists.
-- No Android Studio project, Capacitor configuration, signing key, APK, or AAB is currently present in the repository.
-- I can carry out the Capacitor packaging and prepare the signed build workflow. The keystore must remain under the pharmacy owner's control; Play Console submission and signing access require the owner's approval.
+Trigger it from GitHub → Actions → **Build AKAA PHARMACY Customer Android** → Run workflow, or push a change to the Android/customer storefront files on the feature branch.
+
+The debug APK is suitable for internal installation/testing; it is not a Play Store release.
+
+## Signing and Google Play
+
+A release AAB must be signed with the pharmacy's upload key before Play Console submission. The keystore and passwords must remain under the pharmacy owner's control and must never be committed to Git. The current workflow does not invent or embed release signing credentials. Once the owner creates/provides a release keystore through a secure GitHub Actions secret setup, a separate signed-release job can be enabled.
+
+Google Play publication also requires the final store listing, privacy policy, Data safety declaration, screenshots, content rating, testing track and Play Console approval.
+
+## Device test checklist
+
+1. Install on a real Android device (Android 8+).
+2. Confirm the app opens directly at the AKAA PHARMACY shop, not staff login.
+3. Register/sign in, preserve the session, reopen the app and check saved addresses/cart.
+4. Place a customer order and verify it appears in the main staff Orders screen.
+5. Test pharmacist approval/stock reservation, Paystack success, cancel/failure, return to the app and server verification.
+6. Test bank transfer instructions and authorised bank-transfer verification.
+7. Test Android Back from account, checkout, order detail and Paystack return.
+8. Test GPS permission, courier tracking and customer delivery reviews.
+9. Test airplane mode, offline cache, reconnect and order-sync behaviour. Never treat an offline payment as paid.
+
+The app is packaged; Play Store release signing and real-device payment/location acceptance tests remain release gates.
