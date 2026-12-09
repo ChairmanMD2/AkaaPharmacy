@@ -54,25 +54,28 @@ export default function Dashboard() {
     };
   }, [drugs, batches]);
 
+  const keys = profile?.permission_keys;
+  const has = (f: Parameters<typeof can>[1]) => can(profile?.role, f, keys);
+  const seeSales = has('sales') || has('reports');
   const o = online.data;
   const localToday = waitingSales.filter((w) => isToday(w.sold_at) && !o?.ids?.has(w.id));
   return (
     <>
       <PageHeader title={`Hello, ${profile?.full_name?.split(' ')[0] || 'there'}`} subtitle="Here is what needs attention today." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat icon={TrendingUp} label="Today's sales" value={o || localToday.length ? money((o?.todayTotal ?? 0) + localToday.reduce((s, w) => s + w.total, 0)) : '—'} hint={o ? `${o.todayCount + localToday.length} sale(s)${localToday.length ? ` · ${localToday.length} not uploaded yet` : ''}` : localToday.length ? `${localToday.length} sale(s) on this device · server figures unavailable` : online.loading ? 'loading…' : 'needs connection'} />
+        {seeSales && <Stat icon={TrendingUp} label="Today's sales" value={o || localToday.length ? money((o?.todayTotal ?? 0) + localToday.reduce((s, w) => s + w.total, 0)) : '—'} hint={o ? `${o.todayCount + localToday.length} sale(s)${localToday.length ? ` · ${localToday.length} not uploaded yet` : ''}` : localToday.length ? `${localToday.length} sale(s) on this device · server figures unavailable` : online.loading ? 'loading…' : 'needs connection'} />}
         <Stat icon={CloudUpload} label="Waiting to upload" value={num(waiting)} tone={waiting ? 'warn' : undefined} hint="sales on this device" />
-        <Stat icon={BadgeCheck} label="Payments to verify" value={o ? num(o.pendingPay) : '—'} tone={o && o.pendingPay ? 'warn' : undefined} hint="transfers / POS / COD" />
-        <Stat icon={AlertTriangle} label="Sales needing review" value={o ? num(o.review) : '—'} tone={o && o.review ? 'bad' : undefined} />
-        <Stat icon={ClipboardList} label="Open orders" value={o ? num(o.orders) : '—'} />
-        <Stat icon={ListPlus} label="Open wish list" value={o ? num(o.wish) : '—'} hint="unmet requests" />
+        {has('verify_payment') && <Stat icon={BadgeCheck} label="Payments to verify" value={o ? num(o.pendingPay) : '—'} tone={o && o.pendingPay ? 'warn' : undefined} hint="transfers / POS / COD" />}
+        {has('void') && <Stat icon={AlertTriangle} label="Sales needing review" value={o ? num(o.review) : '—'} tone={o && o.review ? 'bad' : undefined} />}
+        {has('orders') && <Stat icon={ClipboardList} label="Open orders" value={o ? num(o.orders) : '—'} />}
+        {has('wishlist') && <Stat icon={ListPlus} label="Open wish list" value={o ? num(o.wish) : '—'} hint="unmet requests" />}
         <Stat icon={PackageMinus} label="Low / out of stock" value={num(stock.low.length)} tone={stock.low.length ? 'warn' : 'ok'} />
         <Stat icon={Hourglass} label="Expiring ≤ 90 days" value={num(stock.soon.length)} tone={stock.expired.length ? 'bad' : stock.soon.length ? 'warn' : 'ok'} hint={stock.expired.length ? `${stock.expired.length} batch(es) expired in stock` : undefined} />
       </div>
       {online.error && <p className="mt-3 text-xs text-muted">Live figures unavailable right now ({online.error}). Stock figures come from this device.</p>}
       <div className="mt-4 grid gap-4 lg:grid-cols-2">
         <Card>
-          <div className="flex items-center justify-between border-b border-line px-4 py-3"><h2 className="font-semibold">Low stock</h2>{can(profile?.role, 'inventory') && <Link to="/inventory" className="text-xs text-brand">Open inventory</Link>}</div>
+          <div className="flex items-center justify-between border-b border-line px-4 py-3"><h2 className="font-semibold">Low stock</h2>{can(profile?.role, 'inventory', profile?.permission_keys) && <Link to="/inventory" className="text-xs text-brand">Open inventory</Link>}</div>
           <ul className="divide-y divide-line">
             {stock.low.slice(0, 8).map((x) => <li key={x.name} className="flex items-center justify-between px-4 py-2.5"><span>{x.name}</span><Badge tone={x.have < 1 ? 'bad' : 'warn'}>{x.have < 1 ? 'Out of stock' : `${x.have} left (min ${x.level})`}</Badge></li>)}
             {!stock.low.length && <li className="px-4 py-6 text-center text-sm text-muted">Everything is above its reorder level.</li>}

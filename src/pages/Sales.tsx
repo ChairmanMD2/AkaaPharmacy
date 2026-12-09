@@ -96,7 +96,7 @@ export default function Sales() {
                   <Td className="font-medium">{p.ref_no}</Td><Td>{PAY_LABEL[p.method as PayMethod]}</Td>
                   <Td className="tnum">{p.reference ?? <span className="text-bad">{p.note || 'none'}</span>}</Td><Td className="tnum font-medium">{money(p.amount)}</Td><Td className="text-muted">{fmtDateTime(p.created_at)}</Td>
                   <Td><div className="flex justify-end gap-1">
-                    {can(profile?.role, 'verify_payment') && <><Button size="sm" variant="primary" onClick={() => verify(p.id, true)}><Check size={14} />Verify</Button><Button size="sm" onClick={() => verify(p.id, false)}><X size={14} />Reject</Button></>}
+                    {can(profile?.role, 'verify_payment', profile?.permission_keys) && <><Button size="sm" variant="primary" onClick={() => verify(p.id, true)}><Check size={14} />Verify</Button><Button size="sm" onClick={() => verify(p.id, false)}><X size={14} />Reject</Button></>}
                   </div></Td>
                 </tr>
               ))}
@@ -132,8 +132,8 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
     <Drawer title={`Receipt ${sale.receipt_no}`} onClose={onClose}
       footer={<>
         {detail.data && <Button onClick={() => setReprint(true)}><Printer size={16} />Reprint receipt</Button>}
-        {sale.status === 'completed' && can(profile?.role, 'void') && detail.data && <Button onClick={() => setReturning(true)}><Undo2 size={16} />Return items</Button>}
-        {sale.status === 'completed' && can(profile?.role, 'void') && <Button variant="danger" onClick={() => setVoiding(true)}><Ban size={16} />Void sale</Button>}
+        {sale.status === 'completed' && can(profile?.role, 'void', profile?.permission_keys) && detail.data && <Button onClick={() => setReturning(true)}><Undo2 size={16} />Return items</Button>}
+        {sale.status === 'completed' && can(profile?.role, 'void', profile?.permission_keys) && <Button variant="danger" onClick={() => setVoiding(true)}><Ban size={16} />Void sale</Button>}
       </>}>
       <dl className="mb-4 grid grid-cols-2 gap-3 text-sm">
         <div><dt className="text-xs text-muted">Time</dt><dd>{fmtDateTime(sale.sold_at)}</dd></div>
