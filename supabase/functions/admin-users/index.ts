@@ -70,6 +70,7 @@ Deno.serve(async (req) => {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json(400, { error: 'Enter a valid email address.' });
       if (!full_name) return json(400, { error: 'Full name is required.' });
       if (!ROLES.includes(role)) return json(400, { error: 'Choose a valid role.' });
+      if (role === 'admin') return json(403, { error: 'The General administrator account is reserved for the designated pharmacy owner. Choose a delegated staff title instead.' });
       const branch_id = body.branch_id ? String(body.branch_id) : null;
       const password = tempPassword();
 
