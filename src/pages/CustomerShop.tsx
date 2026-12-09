@@ -15,6 +15,9 @@ import { useCart } from '../shop/useCart';
 import { useShopData } from '../shop/useShopData';
 import { fmt } from '../shop/format';
 import { PHARMACY } from '../shop/contact';
+import { NotificationBell } from '../components/NotificationBell';
+import { useNotifications } from '../lib/notifications';
+import { openPayWindow, payOrderInApp } from '../shop/paystackFlow';
 import type { Order, PayMethod, ShopTab } from '../shop/types';
 
 const STAFF_SHOP_ROLES = ['admin', 'pharmacist', 'cashier', 'inventory_officer', 'courier', 'rider'];
@@ -40,6 +43,7 @@ export default function CustomerShop() {
   const staff = !!profile?.is_active && STAFF_SHOP_ROLES.includes(profile.role);
   const data = useShopData(profile, online, notify, refreshProfile);
   const cart = useCart(profile?.id, data.catalog);
+  const alerts = useNotifications(profile?.id, (n) => { notify(n.title + (n.body ? ' — ' + n.body : '')); void data.refreshOrders(); });
 
   const go = useCallback((next: ShopTab, replace = false) => {
     const url = window.location.pathname + window.location.search + '#' + next;
@@ -73,11 +77,24 @@ export default function CustomerShop() {
     return () => { alive = false; };
   }, [session, online, refreshOrders, notify]);
 
+  /** Pay one order with Paystack inside the app, then refresh so the order moves on by itself. */
+  const payWithPaystack = async (orderId: string, amount: number, popup: Window | null) => {
+    const r = await payOrderInApp({ orderId, amount, email: profile?.email || undefined, popup });
+    if (r.status === 'redirected') return;
+    if (r.status === 'success') notify('Payment received. The pharmacy has been told and is preparing your order.');
+    else notify(r.message || 'Payment was not completed.');
+    await data.refreshOrders();
+  };
+
   const submitOrder = async (v: CheckoutSubmit) => {
     if (!profile?.id || !cart.lines.length) return;
+    // The payment window must be opened straight from the tap, before anything is awaited.
+    const popup = v.payNow === 'paystack' ? openPayWindow() : null;
+    const closePopup = () => { try { popup?.close(); } catch { /* ignore */ } };
     setBusy(true);
     try {
       const id = crypto.randomUUID();
+      const total = cart.subtotal + (v.fulfilment === 'delivery' ? (data.config.delivery_fee ?? 0) : 0);
       const draft: CustomerDraft = {
         id, user_id: profile.id, created_at: new Date().toISOString(), status: 'queued',
         payload: { fulfilment: v.fulfilment, customer_phone: v.phone, delivery_address: v.address, delivery_notes: v.notes, items: cart.lines.map((l) => ({ drug_id: l.product.id, quantity: l.qty })) },
@@ -86,13 +103,22 @@ export default function CustomerShop() {
       await db.customer_orders.add(draft);
       if (v.saveAddress) await data.saveAddress({ label: v.saveAddress.label, recipient_name: profile.full_name || 'Customer', phone: v.phone, address: v.address, delivery_notes: v.notes || null });
       cart.clear(); go('orders', true); await data.refreshDrafts();
-      if (online) await data.syncDrafts(); else notify('Saved. Your order will be sent automatically when you are back online.');
+      if (!online) { closePopup(); notify('Saved. Your order will be sent automatically when you are back online.'); return; }
+      await data.syncDrafts();
+      if (v.payNow !== 'paystack') { closePopup(); return; }
+      const saved = await db.customer_orders.get(id);
+      if (!saved?.order_id) { closePopup(); notify(saved?.error || 'Your order could not be sent. Try again from My orders.'); return; }
+      const { error } = await supabase.rpc('customer_start_instant_checkout', { p_order: saved.order_id });
+      if (error) { closePopup(); notify(errMsg(error) + ' Your order was sent to the pharmacy and will be reviewed as usual.'); await data.refreshOrders(); return; }
+      await data.refreshOrders();
+      await payWithPaystack(saved.order_id, total, popup);
     } finally { setBusy(false); }
   };
 
   const payOrder = async (o: Order, method: PayMethod, reference: string) => {
     if (!profile?.id) return;
     if (method === 'paystack' && !online) return notify('Connect to the internet to pay with Paystack.');
+    const popup = method === 'paystack' ? openPayWindow() : null;   // must be opened straight from the tap
     setBusy(true);
     try {
       if (method === 'bank_transfer' && !online) {
@@ -104,12 +130,7 @@ export default function CustomerShop() {
         return notify('Saved. It will be sent when you are online. The order is not paid yet.');
       }
       if (!online) return notify('Reconnect to send your payment details.');
-      if (method === 'paystack') {
-        const { data: res, error } = await supabase.functions.invoke('paystack-init', { body: { action: 'init', purpose: 'order', order_id: o.id, amount: Number(o.total), email: profile.email || undefined, callback_url: window.location.origin + '/shop/payment-return' } });
-        if (error) throw error;
-        if (!res?.authorization_url) throw new Error(res?.error || 'Could not start the payment.');
-        window.location.assign(res.authorization_url); return;
-      }
+      if (method === 'paystack') { await payWithPaystack(o.id, Number(o.total), popup); return; }
       const { error } = await supabase.rpc('customer_submit_payment', { p_order: o.id, p_method: method, p_reference: reference || null });
       if (error) throw error;
       notify('Sent. The pharmacy will check your transfer and confirm your payment.');
@@ -125,6 +146,18 @@ export default function CustomerShop() {
       if (error) throw error;
       notify('Order cancelled.'); await refreshOrders();
     } catch (e: any) { notify(errMsg(e)); } finally { setBusy(false); }
+  };
+
+  const editItems = async (o: Order, items: { drug_id: string; quantity: number }[]) => {
+    if (!online) { notify('Connect to the internet to change your order.'); return false; }
+    setBusy(true);
+    try {
+      const { data: res, error } = await supabase.rpc('customer_update_order_items', { p_order: o.id, p_items: items });
+      if (error) throw error;
+      notify(`Order updated. New total ${fmt(Number((res as any)?.total ?? o.total))}.`);
+      await refreshOrders();
+      return true;
+    } catch (e: any) { notify(errMsg(e)); return false; } finally { setBusy(false); }
   };
 
   const reorder = (o: Order) => {
@@ -188,6 +221,7 @@ export default function CustomerShop() {
           <nav aria-label="Main" className="hidden items-center gap-1 rounded-full bg-slate-100 p-1 sm:flex">
             {navItems.map(([k, l]) => <button key={k} onClick={() => go(k)} aria-current={tab === k ? 'page' : undefined} className={`rounded-full px-4 py-2 text-sm font-semibold ${tab === k ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-600'}`}>{l}{k === 'cart' && cart.count > 0 ? ` (${cart.count})` : ''}</button>)}
           </nav>
+          {alerts.available && <NotificationBell tone="shop" items={alerts.items} unread={alerts.unread} onRead={(ids) => void alerts.markRead(ids)} onOpen={() => go('orders')} />}
           <span className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold ${online ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>{online ? <Cloud size={14} /> : <CloudOff size={14} />}<span className="hidden sm:inline">{online ? 'Online' : 'Offline'}</span></span>
         </div>
       </header>
@@ -198,11 +232,11 @@ export default function CustomerShop() {
 
         {tab === 'shop' && <Catalog catalog={data.catalog} loading={data.catalogLoading} online={online} cart={cart.cart} savedIds={data.savedIds}
           onSetQty={cart.setQty} onAdd={(id) => cart.add(id)} onToggleSaved={(id) => void data.toggleSaved(id)} onRefresh={() => void data.loadCatalog()} notify={notify} />}
-        {tab === 'cart' && <Checkout cart={cart} config={data.config} online={online} busy={busy} addresses={data.addresses} defaultPhone={profile.phone || ''} onBack={back} onSubmit={(v) => void submitOrder(v)} notify={notify} />}
+        {tab === 'cart' && <Checkout cart={cart} config={data.config} online={online} busy={busy} addresses={data.addresses} defaultPhone={profile.phone || ''} paystackEnabled={!!data.paymentInfo?.paystack_enabled} onBack={back} onSubmit={(v) => void submitOrder(v)} notify={notify} />}
         {tab === 'orders' && <Orders orders={data.orders} loaded={data.ordersLoaded} drafts={data.drafts} online={online} busy={busy || data.syncing} staff={staff} cachedAt={data.ordersCachedAt}
           info={data.paymentInfo} queuedPaymentIds={data.queuedPaymentIds} pharmacyAddress={PHARMACY.addresses[0]}
           onRefresh={() => { void data.refreshOrders(); void data.refreshDrafts(); }} onRetryDraft={retryDraft} onDiscardDraft={discardDraft}
-          onPay={(o, m, r) => void payOrder(o, m, r)} onCancel={(o) => void cancelOrder(o)} onReorder={reorder} onRate={(o, r, c) => void rate(o, r, c)} onCopy={(v, l) => void copy(v, l)} onShop={() => go('shop')} />}
+          onPay={(o, m, r) => void payOrder(o, m, r)} onCancel={(o) => void cancelOrder(o)} onReorder={reorder} onRate={(o, r, c) => void rate(o, r, c)} onEditItems={editItems} onCopy={(v, l) => void copy(v, l)} onShop={() => go('shop')} />}
         {tab === 'account' && <Account key={profile.id + (profile.full_name || '') + (profile.phone || '')} name={profile.full_name || ''} phone={profile.phone || ''} email={profile.email || ''} staff={staff} online={online} saving={profileSaving}
           addresses={data.addresses} refunds={data.refunds} refundsLoading={data.refundsLoading} refundsError={data.refundsError} refundsCachedAt={data.refundsCachedAt}
           onSaveProfile={(n, p) => void saveProfile(n, p)} onDeleteAddress={(id) => void data.deleteAddress(id)} onRefreshRefunds={() => void data.refreshRefunds()}

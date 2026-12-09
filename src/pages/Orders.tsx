@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Plus, Trash2, Upload } from 'lucide-react';
 import { db, getMeta } from '../lib/db';
@@ -34,7 +35,10 @@ export default function Orders() {
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
   const { profile } = useAuth();
+  // Notifications link straight to an order: /orders?open=<id>
+  useEffect(() => { const id = params.get('open'); if (id) { setOpenId(id); setParams({}, { replace: true }); } }, [params, setParams]);
   const canCreate = can(profile?.role, 'orders_create', profile?.permission_keys);
 
   const orders = useAsync(async () => {
@@ -154,8 +158,9 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const { profile } = useAuth();
   const toast = useToast();
   const role = profile?.role;
-  const [modal, setModal] = useState<null | 'pay' | 'dispatch' | 'cancel' | 'reject' | 'pickup' | 'return'>(null);
+  const [modal, setModal] = useState<null | 'pay' | 'dispatch' | 'cancel' | 'reject' | 'pickup' | 'return' | 'override_pay' | 'override_rx'>(null);
   const [text, setText] = useState('');
+  const [code, setCode] = useState('');
   const [rxPath, setRxPath] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -169,9 +174,10 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   }, [id], { cacheKey: `orders.detail.${id}` });
 
   const act = async (fn: () => PromiseLike<{ error: any; data?: any }>, ok: string) => {
-    const { error } = await fn();
+    const { error, data } = await fn();
     if (error) { toast(errMsg(error), 'error'); return false; }
-    toast(ok); setModal(null); setText(''); d.reload(); onChanged(); return true;
+    if (data && typeof data === 'object' && (data as any).ok === false) { toast((data as any).error || 'That did not go through.', 'error'); d.reload(); return false; }
+    toast(ok); setModal(null); setText(''); setCode(''); d.reload(); onChanged(); return true;
   };
 
   if (!d.data) return <Drawer title="Order" onClose={onClose}>{d.error ? <ErrorBox message={d.error} onRetry={d.reload} /> : <Spinner />}</Drawer>;
@@ -228,6 +234,11 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   if (o.status === 'packed' && o.fulfilment === 'pickup' && canFulfilOrders)
     actions.push(<Button key="pick" variant="primary" onClick={() => setModal('pickup')}>Customer collected…</Button>);
   if (o.status === 'failed_delivery' && canReturnStock) actions.push(<Button key="ret" variant="primary" onClick={() => setModal('return')}>Return stock to shelf</Button>);
+  // The administrator can accept a payment or a prescription by hand when the normal check cannot be completed. Always audited, always with a reason.
+  if (role === 'admin' && !['cancelled', 'returned', 'delivered'].includes(o.status) && o.customer_payment_status !== 'paid' && verified < Number(o.total))
+    actions.push(<Button key="ov-pay" onClick={() => { setText(''); setModal('override_pay'); }}>Override: accept payment</Button>);
+  if (role === 'admin' && o.requires_prescription && ['placed', 'payment_confirmed'].includes(o.status))
+    actions.push(<Button key="ov-rx" onClick={() => { setText(''); setModal('override_rx'); }}>Override: accept prescription</Button>);
   if (['placed', 'payment_confirmed', 'pharmacist_approved', 'allocated', 'packed'].includes(o.status) && canFulfilOrders) actions.push(<Button key="can" variant="danger" onClick={() => setModal('cancel')}>Cancel order</Button>);
 
   return (
@@ -236,6 +247,12 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
         <div><dt className="text-xs text-muted">Customer</dt><dd>{o.customer_name}<br /><span className="text-muted">{o.customer_phone}</span></dd></div>
         <div><dt className="text-xs text-muted">{o.fulfilment === 'pickup' ? 'Pickup' : 'Deliver to'}</dt><dd>{o.fulfilment === 'pickup' ? 'Customer collects at the pharmacy' : o.delivery_address}{o.delivery_notes ? <><br /><span className="text-muted">{o.delivery_notes}</span></> : null}</dd></div>
       </dl>
+      {o.channel === 'online' && o.fulfilment === 'pickup' && o.pickup_code && !['delivered', 'cancelled', 'returned'].includes(o.status) && (
+        <div className="mb-3 rounded-lg border border-brand/40 bg-brandsoft/40 p-3 text-sm">
+          <b>Pickup code the customer must show:</b> <span className="ml-1 font-mono text-lg font-bold tracking-widest">{o.pickup_code}</span>
+          <p className="mt-1 text-xs text-muted">The customer sees this in their app and may share it with a relative. Enter what the collector tells you when handing over; hand over only if it matches.</p>
+        </div>
+      )}
       <h3 className="mb-1 text-sm font-semibold">Items</h3>
       <ul className="mb-1 divide-y divide-line rounded-lg border border-line">
         {o.order_items.map((i: any) => <li key={i.id} className="flex justify-between px-3 py-2 text-sm"><span>{i.quantity} × {i.drugs?.name}{i.drugs?.requires_prescription && <Badge tone="warn">Rx</Badge>}</span><span className="tnum">{money(i.line_total)}</span></li>)}
@@ -292,7 +309,14 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
 
       {modal === 'pay' && <PayModal order={o} onClose={() => setModal(null)} onSaved={() => { d.reload(); onChanged(); }} act={act} />}
       {modal === 'dispatch' && <DispatchModal order={o} onClose={() => setModal(null)} act={act} />}
-      {modal === 'pickup' && <Confirm title="Customer collected?" confirmLabel="Hand over" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_complete_pickup', { p_order: o.id, p_collected_by: text }), 'Order handed over.')}><Field label="Collected by (name)"><Input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field></Confirm>}
+      {modal === 'pickup' && <Confirm title="Hand over this order?" confirmLabel="Hand over" onClose={() => { setModal(null); setCode(''); }} onConfirm={() => act(() => rpc('order_complete_pickup', { p_order: o.id, p_collected_by: text, p_code: code || null, p_override_reason: null }), 'Order handed over.')}>
+        <Field label="Collected by (name) *"><Input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field>
+        {o.channel === 'online' && <Field label="Pickup code from the collector *" hint="The 6-digit code in the customer's app. Five wrong tries lock handover for 15 minutes."><Input inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="font-mono tracking-widest" /></Field>}
+        {o.channel === 'online' && role === 'admin' && <p className="mt-2 text-xs text-muted">No code available? Use “Hand over without code” below. It needs a reason and is recorded in the audit trail.</p>}
+        {o.channel === 'online' && role === 'admin' && <Button size="sm" className="mt-2" onClick={() => { const why = window.prompt('Reason for handing over without the pickup code (recorded):'); if (why && why.trim().length >= 5 && text.trim()) void act(() => rpc('order_complete_pickup', { p_order: o.id, p_collected_by: text, p_code: null, p_override_reason: why.trim() }), 'Order handed over (code overridden).'); }}>Hand over without code</Button>}
+      </Confirm>}
+      {modal === 'override_pay' && <Confirm title="Accept payment by override?" confirmLabel="Accept payment" onClose={() => setModal(null)} onConfirm={() => text.trim().length >= 5 ? act(() => rpc('admin_override_payment', { p_order: o.id, p_reason: text.trim() }), 'Payment accepted by override.') : (toast('Give a reason of at least 5 characters.', 'error'), Promise.resolve(false))} message="Use this only when you have checked the money yourself or the normal confirmation cannot complete. It is recorded with your name and reason."><Field label="Reason *"><Textarea value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field></Confirm>}
+      {modal === 'override_rx' && <Confirm title="Accept prescription by override?" confirmLabel="Accept prescription" onClose={() => setModal(null)} onConfirm={() => text.trim().length >= 5 ? act(() => rpc('admin_override_prescription', { p_order: o.id, p_reason: text.trim() }), 'Prescription accepted by override.') : (toast('Give a reason of at least 5 characters.', 'error'), Promise.resolve(false))} message="This approves the prescription requirement and reserves stock. It is recorded with your name and reason."><Field label="Reason *"><Textarea value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field></Confirm>}
       {modal === 'cancel' && <Confirm title="Cancel this order?" danger confirmLabel="Cancel order" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_cancel', { p_order: o.id, p_reason: text }), 'Order cancelled.')} message="Reserved stock is released. If the customer already paid, the order is flagged for refund."><Field label="Reason *"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
       {rxPath && <FileViewer bucket="prescriptions" path={rxPath} title="Prescription" onClose={() => setRxPath(null)} />}
       {modal === 'reject' && <Confirm title="Reject prescription?" danger confirmLabel="Reject & cancel" onClose={() => setModal(null)} onConfirm={() => act(() => o.channel === 'online' ? rpc('customer_order_review', { p_order: o.id, p_action: 'reject', p_note: text }) : rpc('order_pharmacist_review', { p_order: o.id, p_approve: false, p_note: text }), 'Prescription rejected; order cancelled.')}><Field label="Reason"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}

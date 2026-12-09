@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NotificationBell } from './NotificationBell';
+import { useNotifications } from '../lib/notifications';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3, CloudOff, Cloud, Command, CreditCard, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
@@ -20,30 +22,31 @@ import { cx, Badge, Button, Drawer, Modal } from './ui';
 import { fmtDateTime, money } from '../lib/format';
 import { useToast } from './toast';
 
-interface NavDef { to: string; label: string; icon: any; feature: Feature }
+interface NavDef { to: string; label: string; icon: any; feature: Feature; group: string }
+// Ordered by how a pharmacy day actually runs: serve customers, handle stock, handle money, then oversight and set-up.
 const NAV: NavDef[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, feature: 'dashboard' },
-  { to: '/pos', label: 'Point of Sale', icon: ShoppingCart, feature: 'pos' },
-  { to: '/inventory', label: 'Inventory', icon: Package, feature: 'inventory' },
-  { to: '/staff-stock', label: 'Staff stock', icon: PackageCheck, feature: 'stock_custody' },
-  { to: '/receiving', label: 'Receiving', icon: PackagePlus, feature: 'receiving' },
-  { to: '/sales', label: 'Sales', icon: Receipt, feature: 'sales' },
-  { to: '/credit-accounts', label: 'Customer credit', icon: CreditCard, feature: 'credit_accounts' },
-  { to: '/customers', label: 'Customers', icon: Users, feature: 'customers_manage' },
-  { to: '/orders', label: 'Orders', icon: ClipboardList, feature: 'orders' },
-  { to: '/deliveries', label: 'Deliveries', icon: Truck, feature: 'deliveries' },
-  { to: '/tracking', label: 'Live tracking', icon: MapPinned, feature: 'tracking' },
-  { to: '/wishlist', label: 'Wish List', icon: ListPlus, feature: 'wishlist' },
-  { to: '/shifts', label: 'Cash-up', icon: Coins, feature: 'shifts' },
-  { to: '/expenses', label: 'Expenses', icon: Wallet, feature: 'expenses' },
-  { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports' },
-  { to: '/financial-ledger', label: 'Financial ledger', icon: WalletCards, feature: 'financial_ledger' },
-  { to: '/transaction-audit', label: 'Transaction flow audit', icon: FileClock, feature: 'history' },
-  { to: '/audit', label: 'Audit trail', icon: ClipboardList, feature: 'history' },
-  { to: '/users', label: 'Staff & duties', icon: Users, feature: 'users' },
-  { to: '/system', label: 'System', icon: ServerCog, feature: 'system' },
-  { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings' },
-  { to: '/wholesale', label: 'Wholesale & master stock', icon: PackagePlus, feature: 'wholesale' },
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, feature: 'dashboard', group: 'Today' },
+  { to: '/pos', label: 'Point of Sale', icon: ShoppingCart, feature: 'pos', group: 'Today' },
+  { to: '/orders', label: 'Orders', icon: ClipboardList, feature: 'orders', group: 'Today' },
+  { to: '/deliveries', label: 'Deliveries', icon: Truck, feature: 'deliveries', group: 'Today' },
+  { to: '/tracking', label: 'Live tracking', icon: MapPinned, feature: 'tracking', group: 'Today' },
+  { to: '/inventory', label: 'Inventory', icon: Package, feature: 'inventory', group: 'Stock' },
+  { to: '/staff-stock', label: 'Staff stock', icon: PackageCheck, feature: 'stock_custody', group: 'Stock' },
+  { to: '/receiving', label: 'Receiving', icon: PackagePlus, feature: 'receiving', group: 'Stock' },
+  { to: '/wholesale', label: 'Wholesale & master stock', icon: PackagePlus, feature: 'wholesale', group: 'Stock' },
+  { to: '/wishlist', label: 'Wish List', icon: ListPlus, feature: 'wishlist', group: 'Stock' },
+  { to: '/sales', label: 'Sales', icon: Receipt, feature: 'sales', group: 'Money' },
+  { to: '/shifts', label: 'Cash-up', icon: Coins, feature: 'shifts', group: 'Money' },
+  { to: '/expenses', label: 'Expenses', icon: Wallet, feature: 'expenses', group: 'Money' },
+  { to: '/credit-accounts', label: 'Customer credit', icon: CreditCard, feature: 'credit_accounts', group: 'Money' },
+  { to: '/financial-ledger', label: 'Financial ledger', icon: WalletCards, feature: 'financial_ledger', group: 'Money' },
+  { to: '/customers', label: 'Customers', icon: Users, feature: 'customers_manage', group: 'People' },
+  { to: '/users', label: 'Staff & duties', icon: Users, feature: 'users', group: 'People' },
+  { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports', group: 'Oversight' },
+  { to: '/audit', label: 'Audit trail', icon: ClipboardList, feature: 'history', group: 'Oversight' },
+  { to: '/transaction-audit', label: 'Transaction flow audit', icon: FileClock, feature: 'history', group: 'Oversight' },
+  { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings', group: 'System' },
+  { to: '/system', label: 'System', icon: ServerCog, feature: 'system', group: 'System' },
 ];
 
 export function Logo({ size = 32 }: { size?: number }) {
@@ -182,7 +185,11 @@ export default function Layout() {
   const loc = useLocation();
   const online = useOnline();
   const paused = usePaused();
+  const navigate = useNavigate();
+  const alerts = useNotifications(profile?.id, (n) => toast(n.title + (n.body ? ' — ' + n.body : ''), n.severity === 'urgent' || n.severity === 'warning' ? 'error' : 'info'));
 
+  const alertsAvailable = useRef(true);
+  alertsAvailable.current = alerts.available;
   const nav = NAV.filter((n) => can(profile?.role, n.feature, profile?.permission_keys));
   const title = nav.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)))?.label ?? 'AKAA PHARMACY';
 
@@ -206,6 +213,7 @@ export default function Layout() {
     return startRealtime(() => { void syncAll(branch); }, (table, payload) => {
       // Row security decides what this device hears about; staff without order duties receive nothing here.
       const row = payload?.new || {};
+      if (alertsAvailable.current) return;   // the notification bell already announces these, once
       if (table === 'orders' && payload?.eventType === 'INSERT' && row.channel === 'online') {
         toast(`New customer order ${row.order_no || ''} received.`, 'info');
       } else if (table === 'order_events' && /CUSTOMER|report|payment/i.test(row.note || '')) {
@@ -234,12 +242,15 @@ export default function Layout() {
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2.5 px-4 py-4"><Logo /><div><p className="font-semibold leading-tight tracking-tight text-[#078b50]">AKAA PHARMACY</p><p className="text-xs text-muted">Pharmacy management</p></div></div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
-        {nav.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.to === '/'}
-            className={({ isActive }) => cx('group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150',
-              isActive ? 'bg-brandsoft text-brand before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:bg-brand' : 'text-muted hover:bg-surface2 hover:text-fg hover:translate-x-0.5')}>
-            <n.icon size={18} className="transition-transform duration-150 group-hover:scale-110" />{n.label}
-          </NavLink>
+        {nav.map((n, i) => (
+          <div key={n.to}>
+            {(i === 0 || nav[i - 1].group !== n.group) && <p className={cx('px-3 pb-1 text-[10px] font-bold uppercase tracking-[.14em] text-muted/80', i === 0 ? 'pt-1' : 'pt-3')}>{n.group}</p>}
+            <NavLink to={n.to} end={n.to === '/'}
+              className={({ isActive }) => cx('group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-all duration-150',
+                isActive ? 'bg-brandsoft text-brand before:absolute before:left-0 before:top-2 before:bottom-2 before:w-[3px] before:rounded-full before:bg-brand' : 'text-muted hover:bg-surface2 hover:text-fg')}>
+              <n.icon size={18} className="transition-transform duration-150 group-hover:scale-110" />{n.label}
+            </NavLink>
+          </div>
         ))}
       </nav>
       <div className="border-t border-line p-3">
@@ -273,6 +284,7 @@ export default function Layout() {
           </button>
           <div className="ml-auto flex items-center gap-2">
             <SyncPill onOpen={() => setSyncOpen(true)} />
+            {alerts.available && <NotificationBell items={alerts.items} unread={alerts.unread} onRead={(ids) => void alerts.markRead(ids)} onOpen={(n) => { if (n.link) navigate(n.link); }} />}
             <button onClick={toggleTheme} aria-label="Toggle dark mode" className="rounded-lg border border-line p-2 text-muted hover:text-fg">{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
           </div>
         </header>

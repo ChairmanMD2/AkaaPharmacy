@@ -13,7 +13,7 @@ export type Order = {
   cancel_reason?: string | null; subtotal: number; delivery_fee: number; total: number; status: string; review_status: string | null;
   customer_payment_status: string; customer_payment_method?: string | null; customer_payment_reference?: string | null;
   customer_payment_submitted_at?: string | null; requires_prescription: boolean; refund_due?: boolean; created_at: string;
-  my_rating?: number | null; order_items?: OrderItem[]; delivery_jobs?: DeliveryJob[];
+  my_rating?: number | null; pickup_code?: string | null; can_edit?: boolean; reserved_until?: string | null; order_items?: OrderItem[]; delivery_jobs?: DeliveryJob[];
   timeline?: { from_status: string | null; to_status: string; label: string; created_at: string }[];
   payment_history?: { method: string; amount: number; status: string; reference: string | null; created_at: string; verified_at: string | null }[];
 };

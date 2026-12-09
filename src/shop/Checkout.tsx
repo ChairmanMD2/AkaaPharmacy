@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, FileText, MapPin, ShoppingCart, Store, Truck, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, CreditCard, FileText, Landmark, MapPin, ShoppingCart, Store, Truck, Upload } from 'lucide-react';
 import type { CustomerAddress, ShopConfig } from './types';
 import type { useCart } from './useCart';
 import { fmt, REPORT_MAX_BYTES, REPORT_TYPES } from './format';
@@ -8,13 +8,15 @@ import { Card, Empty, Header, inputCls, Stepper } from './ui';
 export type CheckoutSubmit = {
   fulfilment: 'delivery' | 'pickup'; phone: string; address: string; notes: string; report: File | null; prescriber: string;
   saveAddress: { label: string } | null;
+  /** 'paystack' = pay online right away (no waiting for approval); 'review' = wait for the pharmacy, then pay. */
+  payNow: 'paystack' | 'review';
 };
 type Props = {
   cart: ReturnType<typeof useCart>; config: ShopConfig; online: boolean; busy: boolean; addresses: CustomerAddress[];
-  defaultPhone: string; onBack: () => void; onSubmit: (v: CheckoutSubmit) => void; notify: (m: string) => void;
+  defaultPhone: string; paystackEnabled: boolean; onBack: () => void; onSubmit: (v: CheckoutSubmit) => void; notify: (m: string) => void;
 };
 
-export function Checkout({ cart, config, online, busy, addresses, defaultPhone, onBack, onSubmit, notify }: Props) {
+export function Checkout({ cart, config, online, busy, addresses, defaultPhone, paystackEnabled, onBack, onSubmit, notify }: Props) {
   const [fulfilment, setFulfilment] = useState<'delivery' | 'pickup'>('delivery');
   const [phone, setPhone] = useState(defaultPhone);
   const [address, setAddress] = useState('');
@@ -23,6 +25,7 @@ export function Checkout({ cart, config, online, busy, addresses, defaultPhone, 
   const [saveIt, setSaveIt] = useState(true);
   const [report, setReport] = useState<File | null>(null);
   const [prescriber, setPrescriber] = useState('');
+  const [payNow, setPayNow] = useState<'paystack' | 'review'>('review');
 
   // Start from the default saved address the first time addresses arrive.
   useEffect(() => {
@@ -35,6 +38,8 @@ export function Checkout({ cart, config, online, busy, addresses, defaultPhone, 
   const fee = fulfilment === 'delivery' ? config.delivery_fee : 0;
   const total = subtotal + (fee ?? 0);
   const needsAddress = fulfilment === 'delivery';
+  const instantOk = paystackEnabled && online && !requiresRx;
+  const mode: 'paystack' | 'review' = instantOk ? payNow : 'review';
   const ready = count > 0 && !unavailable.length && phone.trim().length >= 7 && (!needsAddress || address.trim().length >= 8) && (!requiresRx || !!report);
 
   const pickReport = (f: File | null) => {
@@ -43,7 +48,7 @@ export function Checkout({ cart, config, online, busy, addresses, defaultPhone, 
   };
   const submit = () => {
     if (!ready) return;
-    onSubmit({ fulfilment, phone: phone.trim(), address: needsAddress ? address.trim() : '', notes: notes.trim(), report, prescriber: prescriber.trim(), saveAddress: needsAddress && saveIt && online ? { label } : null });
+    onSubmit({ fulfilment, phone: phone.trim(), address: needsAddress ? address.trim() : '', notes: notes.trim(), report, prescriber: prescriber.trim(), saveAddress: needsAddress && saveIt && online ? { label } : null, payNow: mode });
   };
 
   return (
@@ -96,6 +101,14 @@ export function Checkout({ cart, config, online, busy, addresses, defaultPhone, 
               </div>
             </Card>
 
+            <Card>
+              <h2 className="font-extrabold text-slate-900">How would you like to pay?</h2>
+              <div className="mt-3 grid gap-2" role="radiogroup" aria-label="Payment">
+                <Choice active={mode === 'paystack'} onClick={() => setPayNow('paystack')} icon={<CreditCard size={18} />} title="Pay now online" sub={instantOk ? 'Card, bank or USSD. Your items are reserved at once, no waiting for approval.' : requiresRx ? 'Not available: a pharmacist must approve prescription medicines first.' : !paystackEnabled ? 'Online payment is not switched on yet.' : 'Needs an internet connection.'} disabled={!instantOk} />
+                <Choice active={mode === 'review'} onClick={() => setPayNow('review')} icon={<Landmark size={18} />} title="Bank transfer after confirmation" sub="The pharmacy confirms your items first, then you transfer and send the reference." />
+              </div>
+            </Card>
+
             {requiresRx && (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
                 <p className="flex items-center gap-2 text-sm font-bold text-amber-900"><FileText size={17} />Upload your prescription</p>
@@ -117,8 +130,8 @@ export function Checkout({ cart, config, online, busy, addresses, defaultPhone, 
                 <div className="flex justify-between"><dt className="text-slate-500">{fulfilment === 'delivery' ? 'Delivery' : 'Pick up'}</dt><dd className="font-bold">{fee == null ? 'Confirmed by pharmacy' : fee > 0 ? fmt(fee) : 'Free'}</dd></div>
                 <div className="flex justify-between border-t border-slate-100 pt-2 text-base font-black"><dt>Total</dt><dd className="text-emerald-800">{fmt(total)}{fee == null && '+'}</dd></div>
               </dl>
-              <p className="mt-3 text-xs leading-5 text-slate-500">You pay <b>after</b> the pharmacy confirms your items are available{requiresRx ? ' and approves your prescription' : ''}. Nothing is charged now.</p>
-              <button onClick={submit} disabled={busy || !ready} className="mt-4 w-full rounded-xl bg-emerald-700 py-3.5 font-extrabold text-white disabled:opacity-50">{busy ? 'Sending…' : online ? 'Send order to pharmacy' : 'Save order — sends when online'}</button>
+              <p className="mt-3 text-xs leading-5 text-slate-500">{mode === 'paystack' ? <>You will pay on the next step. Your items are reserved for 30 minutes while you pay.</> : <>You pay <b>after</b> the pharmacy confirms your items are available{requiresRx ? ' and approves your prescription' : ''}. Nothing is charged now.</>}</p>
+              <button onClick={submit} disabled={busy || !ready} className="mt-4 w-full rounded-xl bg-emerald-700 py-3.5 font-extrabold text-white disabled:opacity-50">{busy ? 'Working…' : mode === 'paystack' ? `Pay ${fmt(total)} now` : online ? 'Send order to pharmacy' : 'Save order — sends when online'}</button>
               {!ready && count > 0 && <p className="mt-2 text-center text-[11px] text-amber-800">{unavailable.length ? 'Remove out-of-stock items to continue.' : requiresRx && !report ? 'Upload your prescription to continue.' : needsAddress && address.trim().length < 8 ? 'Enter your full delivery address.' : 'Enter a valid phone number.'}</p>}
             </Card>
             <button onClick={onBack} className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-3 text-sm font-bold text-slate-700"><ArrowLeft size={15} />Continue shopping</button>

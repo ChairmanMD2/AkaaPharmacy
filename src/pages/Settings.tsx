@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../lib/auth';
 import { db, getMeta } from '../lib/db';
 import { errMsg, supabase } from '../lib/supabase';
@@ -50,6 +50,27 @@ export default function Settings() {
     return v;
   }, []);
   const device = useAsync(async () => ({ code: await getMeta<string>('device_code'), at: await getMeta<string>('catalog_at') }), []);
+
+  const origin = window.location.origin;
+  const links = [
+    { label: 'Customer app', url: origin + '/shop', note: 'Customers order, pay and track here. On a phone, open it in Chrome and choose Install.' },
+    { label: 'Courier app', url: origin + '/courier', note: 'Riders and couriers sign in here. It installs on their phone as its own app.' },
+    { label: 'Staff app', url: origin + '/', note: 'This app. On a computer, use the install icon in the address bar to add it to the desktop.' },
+  ];
+  const copyLink = async (url: string) => { try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { toast('Select the link and copy it by hand.', 'info'); } };
+  const [gate, setGate] = useState<{ on: boolean; low: string }>({ on: true, low: '5' });
+  const [gateBusy, setGateBusy] = useState(false);
+  useEffect(() => { void (async () => {
+    const { data } = await supabase.from('app_settings').select('key,value').in('key', ['stock_gate', 'staff_low_stock_threshold']);
+    const m = new Map((data ?? []).map((r: any) => [r.key, r.value]));
+    setGate({ on: m.has('stock_gate') ? m.get('stock_gate') !== false && m.get('stock_gate') !== 'false' : true, low: String(m.get('staff_low_stock_threshold') ?? 5) });
+  })(); }, []);
+  const saveGate = async () => {
+    setGateBusy(true);
+    const { error } = await supabase.from('app_settings').upsert([{ key: 'stock_gate', value: gate.on }, { key: 'staff_low_stock_threshold', value: Math.max(0, parseInt(gate.low, 10) || 0) }], { onConflict: 'key' });
+    setGateBusy(false);
+    toast(error ? errMsg(error) : 'Stock rules saved.', error ? 'error' : 'ok');
+  };
 
   const [psStatus, setPsStatus] = useState<null | { ok: boolean; text: string }>(null);
   const checkPaystack = async () => {
@@ -106,6 +127,25 @@ export default function Settings() {
           <div className="mt-4 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>Save settings</Button></div>
         </Card>
       )}
+      <Card className="mt-4 p-4 text-sm">
+        <h2 className="mb-1 font-semibold">Links to share</h2>
+        <p className="text-muted">Send these to customers, riders and staff. They always point at this site, so they keep working when you move to your own domain.</p>
+        <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
+          {links.map((l) => (
+            <li key={l.url} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+              <div className="min-w-0"><p className="font-medium">{l.label}</p><a href={l.url} target="_blank" rel="noreferrer" className="break-all text-xs text-brand underline">{l.url}</a><p className="mt-0.5 text-xs text-muted">{l.note}</p></div>
+              <div className="flex gap-2"><Button size="sm" onClick={() => void copyLink(l.url)}>Copy link</Button><a href={l.url} target="_blank" rel="noreferrer"><Button size="sm" variant="primary">Open</Button></a></div>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      {profile?.role === 'admin' && <Card className="mt-4 p-4 text-sm">
+        <h2 className="mb-1 font-semibold">Stock rules</h2>
+        <p className="text-muted">With the stock gate on, imported and received stock stays with you (and anyone you trust with stock duties). Other staff see and sell only the stock you allocate to them under Staff stock, and you are alerted when it runs low or finishes.</p>
+        <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={gate.on} onChange={(e) => setGate({ ...gate, on: e.target.checked })} className="accent-emerald-700" /><span className="font-medium">Keep central stock behind the gate</span></label>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2"><Field label="Warn me when a staff member has this many left" hint="Per item. They also signal you when it finishes."><Input inputMode="numeric" value={gate.low} onChange={(e) => setGate({ ...gate, low: e.target.value.replace(/\D/g, '') })} /></Field></div>
+        <div className="mt-3 flex justify-end"><Button variant="primary" loading={gateBusy} onClick={saveGate}>Save stock rules</Button></div>
+      </Card>}
       {profile?.role === 'admin' && <Card className="mt-4 p-4 text-sm">
         <h2 className="mb-1 font-semibold">Courier & rider commission</h2>
         <p className="text-muted">Choose the amount paid for each successfully delivered order. Percentage mode applies to the delivery fee (not the medicine order value). Fixed mode uses the agreed naira amount per successful delivery. Only the General administrator can save this rule.</p>

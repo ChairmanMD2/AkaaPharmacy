@@ -33,6 +33,7 @@ const Audit = lazy(() => import('./pages/Audit'));
 const FinancialLedger = lazy(() => import('./pages/FinancialLedger'));
 const TransactionAudit = lazy(() => import('./pages/TransactionAudit'));
 const CustomerShop = lazy(() => import('./pages/CustomerShop'));
+const PaymentPopupReturn = lazy(() => import('./shop/PaymentPopupReturn'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
@@ -46,6 +47,7 @@ function Gate() {
   if (session && recovery) return <SetPassword reason="recovery" />;
   if (session && mustChange) return <SetPassword reason="first" />;
   // The customer storefront lives at /shop and has its own sign-in; staff and courier screens never render here.
+  if (window.opener && window.location.pathname.startsWith('/shop/payment-return')) return <Suspense fallback={<Spinner label="Confirming payment…" />}><PaymentPopupReturn /></Suspense>;
   if (window.location.pathname.startsWith('/shop')) return <Suspense fallback={<Spinner label="Loading shop…" />}><CustomerShop /></Suspense>;
   if (!session && !profile) return <Login />;
   if (!profile) return <Spinner label="Loading your account…" />;

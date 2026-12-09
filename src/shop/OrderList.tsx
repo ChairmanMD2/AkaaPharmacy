@@ -5,6 +5,7 @@ import type { Order, PayMethod, PaymentInfo } from './types';
 import { fmt, isClosed, statusText, when } from './format';
 import { Card, Empty, Header } from './ui';
 import { Payment } from './Payment';
+import { EditItems, PickupCode } from './OrderExtras';
 import { Tracking } from './Tracking';
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
   info: PaymentInfo | null; queuedPaymentIds: string[]; pharmacyAddress: string;
   onRefresh: () => void; onRetryDraft: (id: string) => void; onDiscardDraft: (id: string) => void;
   onPay: (o: Order, method: PayMethod, ref: string) => void; onCancel: (o: Order) => void; onReorder: (o: Order) => void;
-  onRate: (o: Order, rating: number, comment: string) => void; onCopy: (v: string, label: string) => void; onShop: () => void;
+  onRate: (o: Order, rating: number, comment: string) => void; onEditItems: (o: Order, items: { drug_id: string; quantity: number }[]) => Promise<boolean>; onCopy: (v: string, label: string) => void; onShop: () => void;
 };
 
 export function Orders(p: Props) {
@@ -83,11 +84,13 @@ function OrderCard({ o, ...p }: { o: Order } & Props) {
             </dl>
             {pickup ? <p className="mt-3 flex items-start gap-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600"><Store size={15} className="mt-0.5 shrink-0 text-emerald-700" /><span>Collect from <b>{p.pharmacyAddress}</b>. Bring this order number and a valid ID.</span></p>
               : o.delivery_address && <p className="mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600"><b>Deliver to:</b> {o.delivery_address}</p>}
+            <PickupCode order={o} onCopy={p.onCopy} />
             {o.requires_prescription && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-900">Prescription: <b>{o.review_status === 'approved' ? 'Approved' : o.review_status === 'rejected' ? 'Not approved — call the pharmacy' : 'Waiting for the pharmacist'}</b></p>}
             {o.status === 'cancelled' && o.cancel_reason && <p className="mt-3 rounded-xl bg-red-50 p-3 text-xs leading-5 text-red-800">Cancelled: {o.cancel_reason}</p>}
             {o.refund_due && <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900"><b>Refund pending.</b> The pharmacy is arranging your refund. Check “Refunds” in your account for updates.</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               {canCancel && <button onClick={() => p.onCancel(o)} disabled={p.busy} className="rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-700 disabled:opacity-40">Cancel order</button>}
+              <EditItems order={o} busy={p.busy} onSave={(items) => p.onEditItems(o, items)} />
               {(o.order_items || []).some((i) => i.drug_id) && <button onClick={() => p.onReorder(o)} className="flex items-center gap-1.5 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800"><RotateCcw size={13} />Order again</button>}
             </div>
             {o.status === 'delivered' && !pickup && o.my_rating == null && <Rate onRate={(r, c) => p.onRate(o, r, c)} />}
