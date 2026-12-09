@@ -6,13 +6,12 @@ import { errMsg, supabase } from '../lib/supabase';
 import { useAsync, useOnline } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { fmtDateTime, money, uid } from '../lib/format';
-import { PAY_LABEL, type Drug, type PayMethod } from '../lib/types';
+import { PAY_LABEL, type Drug, type PayMethod, type Role } from '../lib/types';
 import { Badge, Button, Card, Confirm, Drawer, Empty, ErrorBox, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
 import { PaystackModal } from '../components/PaystackModal';
 import { FileViewer } from '../components/FileViewer';
 import { runOrQueue } from '../lib/outbox';
-import { can } from '../lib/permissions';
 
 export const ORDER_STATUS: Record<string, { label: string; tone: 'neutral' | 'ok' | 'warn' | 'bad' | 'info' | 'brand' }> = {
   placed: { label: 'Placed', tone: 'info' },
@@ -35,7 +34,7 @@ export default function Orders() {
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const { profile } = useAuth();
-  const canCreate = can(profile?.role, 'orders_create', profile?.permission_keys);
+  const canCreate = profile?.role === 'admin' || profile?.role === 'pharmacist' || profile?.role === 'cashier';
 
   const orders = useAsync(async () => {
     const { data, error } = await supabase.from('orders').select('*').order('created_at', { ascending: false }).limit(300);
@@ -153,7 +152,7 @@ function NewOrder({ onClose, onCreated }: { onClose: () => void; onCreated: (id:
 function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
   const { profile } = useAuth();
   const toast = useToast();
-  const role = profile?.role;
+  const role = profile?.role as Role;
   const [modal, setModal] = useState<null | 'pay' | 'dispatch' | 'cancel' | 'reject' | 'pickup' | 'return'>(null);
   const [text, setText] = useState('');
   const [rxPath, setRxPath] = useState<string | null>(null);
@@ -178,12 +177,9 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const { o, pays, names } = d.data;
   const verified = pays.filter((p) => p.status === 'verified').reduce((s, p) => s + Number(p.amount), 0);
   const job = (o.delivery_jobs ?? []).find((j: any) => ['assigned', 'picked_up', 'in_transit'].includes(j.status)) ?? (o.delivery_jobs ?? [])[0];
-  const canVerifyPayments = can(profile?.role, 'verify_payment', profile?.permission_keys);
-  const canHandleRx = can(profile?.role, 'orders_review', profile?.permission_keys);
-  const canReviewRx = canHandleRx && (profile?.role === 'admin' || profile?.role === 'pharmacist');
-  const canFulfilOrders = can(profile?.role, 'orders', profile?.permission_keys);
-  const canDispatch = can(profile?.role, 'deliveries', profile?.permission_keys);
-  const canReturnStock = can(profile?.role, 'stock_movement_full', profile?.permission_keys);
+  const cashierish = ['admin', 'pharmacist', 'cashier'].includes(role);
+  const pharm = ['admin', 'pharmacist'].includes(role);
+  const stockish = ['admin', 'pharmacist', 'inventory_officer'].includes(role);
   const rpc = (fn: string, args: any) => supabase.rpc(fn, args);
 
   const upload = async (file: File) => {
@@ -197,23 +193,36 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const viewRx = (path: string) => setRxPath(path);
 
   const actions: React.ReactNode[] = [];
-  if (o.status === 'placed' && canVerifyPayments) {
+  // Customer orders are reviewed first; payment is requested only after stock is reserved.
+  if (o.channel === 'online' && o.status === 'placed' && !o.requires_prescription && cashierish) {
+    actions.push(<Button key="customer-accept" variant="primary" onClick={() => act(() => rpc('customer_order_review', { p_order: o.id, p_action: 'accept' }), 'Customer order accepted and in-date stock reserved.')}>Accept & reserve stock</Button>);
+  }
+  if (o.channel === 'online' && o.status === 'placed' && o.requires_prescription && role === 'cashier') {
+    actions.push(<Button key="rx-forward" onClick={() => act(() => rpc('customer_order_review', { p_order: o.id, p_action: 'forward' }), 'Prescription forwarded to the pharmacist.')}>Forward to pharmacist</Button>);
+  }
+  if (o.channel === 'online' && o.status === 'placed' && o.requires_prescription && pharm) {
+    actions.push(<Button key="rx-reject" onClick={() => setModal('reject')}>Reject prescription</Button>);
+    if (o.prescriptions?.some((r: any) => r.status === 'submitted')) {
+      actions.push(<Button key="rx-approve" variant="primary" onClick={() => act(() => rpc('customer_order_review', { p_order: o.id, p_action: 'approve_rx' }), 'Prescription approved and in-date stock reserved.')}>Approve prescription & reserve stock</Button>);
+    }
+  }
+  // Keep the established payment-first workflow for phone and walk-in orders.
+  if (o.channel !== 'online' && o.status === 'placed' && cashierish) {
     actions.push(<Button key="pay" onClick={() => setModal('pay')}>Record payment</Button>);
     actions.push(<Button key="conf" variant="primary" onClick={() => act(() => rpc('order_confirm_payment', { p_order: o.id }), 'Payment confirmed.')}>{o.payment_mode === 'cod' ? 'Accept (cash on delivery)' : 'Confirm payment'}</Button>);
   }
-  if (o.status === 'payment_confirmed' && o.requires_prescription && canReviewRx) {
+  if (o.channel !== 'online' && o.status === 'payment_confirmed' && o.requires_prescription && pharm) {
     actions.push(<Button key="rej" onClick={() => setModal('reject')}>Reject prescription</Button>);
     actions.push(<Button key="app" variant="primary" onClick={() => act(() => rpc('order_pharmacist_review', { p_order: o.id, p_approve: true }), 'Prescription approved.')}>Approve prescription</Button>);
   }
-  if (((o.status === 'payment_confirmed' && !o.requires_prescription) || o.status === 'pharmacist_approved') && canFulfilOrders)
+  if (o.channel !== 'online' && (((o.status === 'payment_confirmed' && !o.requires_prescription) || o.status === 'pharmacist_approved') && stockish))
     actions.push(<Button key="alloc" variant="primary" onClick={() => act(() => rpc('order_allocate', { p_order: o.id }), 'Stock reserved.')}>Reserve stock</Button>);
-  if (o.status === 'allocated' && canFulfilOrders) actions.push(<Button key="pack" variant="primary" onClick={() => act(() => rpc('order_pack', { p_order: o.id }), 'Marked as packed.')}>Mark packed</Button>);
-  if (o.status === 'packed' && o.fulfilment === 'delivery' && canDispatch)
-    actions.push(<Button key="disp" variant="primary" onClick={() => setModal('dispatch')}>Dispatch…</Button>);
-  if (o.status === 'packed' && o.fulfilment === 'pickup' && canFulfilOrders)
-    actions.push(<Button key="pick" variant="primary" onClick={() => setModal('pickup')}>Customer collected…</Button>);
-  if (o.status === 'failed_delivery' && canReturnStock) actions.push(<Button key="ret" variant="primary" onClick={() => setModal('return')}>Return stock to shelf</Button>);
-  if (['placed', 'payment_confirmed', 'pharmacist_approved', 'allocated', 'packed'].includes(o.status) && canFulfilOrders) actions.push(<Button key="can" variant="danger" onClick={() => setModal('cancel')}>Cancel order</Button>);
+  if (o.status === 'allocated' && stockish) actions.push(<Button key="pack" variant="primary" onClick={() => act(() => rpc('order_pack', { p_order: o.id }), 'Marked as packed.')}>Mark packed</Button>);
+  if (o.status === 'packed' && stockish) actions.push(o.fulfilment === 'delivery'
+    ? <Button key="disp" variant="primary" onClick={() => setModal('dispatch')}>Dispatch…</Button>
+    : <Button key="pick" variant="primary" onClick={() => setModal('pickup')}>Customer collected…</Button>);
+  if (o.status === 'failed_delivery' && stockish) actions.push(<Button key="ret" variant="primary" onClick={() => setModal('return')}>Return stock to shelf</Button>);
+  if (['placed', 'payment_confirmed', 'pharmacist_approved', 'allocated', 'packed'].includes(o.status) && cashierish) actions.push(<Button key="can" variant="danger" onClick={() => setModal('cancel')}>Cancel order</Button>);
 
   return (
     <Drawer title={<span>{o.order_no} <Badge tone={ORDER_STATUS[o.status]?.tone}>{ORDER_STATUS[o.status]?.label}</Badge></span>} onClose={onClose} footer={actions.length ? <>{actions}</> : undefined}>
@@ -227,6 +236,15 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       </ul>
       <p className="mb-4 text-right text-sm tnum"><span className="text-muted">Delivery {money(o.delivery_fee)} · </span><b>Total {money(o.total)}</b></p>
 
+      {o.customer_payment_submitted_at && o.customer_payment_status !== 'paid' && (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+          <b className="text-amber-900">Customer payment submission — verification required</b>
+          <p className="mt-1 text-xs text-amber-900">Method: {o.customer_payment_method === 'demo' ? 'DEMO (not real funds)' : 'Bank transfer'} · Submitted {fmtDateTime(o.customer_payment_submitted_at)}</p>
+          <p className="mt-1 break-words text-xs text-amber-900">Reference: {o.customer_payment_reference || 'Not supplied'}</p>
+          <p className="mt-1 text-xs text-amber-900">Verify the actual bank credit before using the Confirm payment action. A demo request is not proof of payment.</p>
+          {cashierish && <Button size="sm" className="mt-2" onClick={() => act(() => rpc('customer_reject_payment_submission', { p_order: o.id, p_note: 'Payment details could not be verified. Please contact the pharmacy.' }), 'Payment submission rejected; customer may submit corrected details.')}>Reject submission</Button>}
+        </div>
+      )}
       <h3 className="mb-1 text-sm font-semibold">Payments <span className="font-normal text-muted">({o.payment_mode === 'cod' ? 'cash on delivery' : 'prepaid'} · verified {money(verified)})</span></h3>
       <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
         {!pays.length && <li className="px-3 py-2 text-sm text-muted">No payment recorded.</li>}
@@ -235,7 +253,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
             <span>{PAY_LABEL[p.method as PayMethod]}{p.reference ? ` · ${p.reference}` : ''}{p.note ? <span className="block text-xs text-muted">{p.note}</span> : null}</span>
             <span className="flex items-center gap-2">
               <span className="tnum">{money(p.amount)}</span>
-              {p.status === 'pending_verification' && canVerifyPayments
+              {p.status === 'pending_verification' && cashierish
                 ? <><Button size="sm" variant="primary" onClick={() => act(() => rpc('verify_payment', { p_payment: p.id, p_accept: true }), 'Payment verified.')}>Verify</Button><Button size="sm" onClick={() => act(() => rpc('verify_payment', { p_payment: p.id, p_accept: false }), 'Payment rejected.')}>Reject</Button></>
                 : <Badge tone={p.status === 'verified' ? 'ok' : p.status === 'rejected' ? 'bad' : 'warn'}>{p.status === 'pending_verification' ? 'to verify' : p.status}</Badge>}
             </span>
@@ -246,7 +264,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       {o.requires_prescription && (
         <>
           <h3 className="mb-1 flex items-center justify-between text-sm font-semibold">Prescription
-            {['placed', 'payment_confirmed'].includes(o.status) && canHandleRx && <><Button size="sm" onClick={() => fileRef.current?.click()}><Upload size={14} />Attach</Button><input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></>}
+            {['placed', 'payment_confirmed'].includes(o.status) && cashierish && <><Button size="sm" onClick={() => fileRef.current?.click()}><Upload size={14} />Attach</Button><input ref={fileRef} type="file" accept="image/*,application/pdf" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ''; }} /></>}
           </h3>
           <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
             {!o.prescriptions.length && <li className="px-3 py-2 text-sm text-warn">A prescription is required before the pharmacist can approve.</li>}
@@ -271,7 +289,9 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       {modal === 'pickup' && <Confirm title="Customer collected?" confirmLabel="Hand over" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_complete_pickup', { p_order: o.id, p_collected_by: text }), 'Order handed over.')}><Field label="Collected by (name)"><Input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field></Confirm>}
       {modal === 'cancel' && <Confirm title="Cancel this order?" danger confirmLabel="Cancel order" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_cancel', { p_order: o.id, p_reason: text }), 'Order cancelled.')} message="Reserved stock is released. If the customer already paid, the order is flagged for refund."><Field label="Reason *"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
       {rxPath && <FileViewer bucket="prescriptions" path={rxPath} title="Prescription" onClose={() => setRxPath(null)} />}
-      {modal === 'reject' && <Confirm title="Reject prescription?" danger confirmLabel="Reject & cancel" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_pharmacist_review', { p_order: o.id, p_approve: false, p_note: text }), 'Prescription rejected; order cancelled.')}><Field label="Reason"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
+      {modal === 'reject' && <Confirm title="Reject prescription?" danger confirmLabel="Reject & cancel" onClose={() => setModal(null)} onConfirm={() => act(() => o.channel === 'online'
+        ? rpc('customer_order_review', { p_order: o.id, p_action: 'reject', p_note: text })
+        : rpc('order_pharmacist_review', { p_order: o.id, p_approve: false, p_note: text }), 'Prescription rejected; order cancelled.')}><Field label="Reason"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
       {modal === 'return' && <Confirm title="Return goods to shelf?" confirmLabel="Return to stock" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_return', { p_order: o.id, p_note: text || null }), 'Stock returned.')} message="Use this once the courier has physically brought the goods back and you have checked them."><Field label="Note"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
     </Drawer>
   );
@@ -324,17 +344,8 @@ function PayModal({ order, onClose, onSaved, act }: { order: any; onClose: () =>
         ? <Button variant="primary" disabled={!(Number(amount) > 0)} onClick={() => setCollecting(true)}>Collect {money(Number(amount) || 0)} with Paystack</Button>
         : <Button variant="primary" onClick={save}>Save</Button>}</>}>
       <div className="grid gap-3">
-        {collecting && <PaystackModal amount={Number(amount) || 0} purpose="order" orderId={order.id} onClose={() => setCollecting(false)} onSuccess={(reference) => {
-          setRef(reference); setCollecting(false);
-          void (async () => {
-            const saved = await act(
-              () => supabase.rpc('add_order_payment', { p_order: order.id, p_method: 'paystack', p_amount: Number(amount), p_reference: reference }),
-              'Paystack payment verified and attached to the order.',
-            );
-            if (saved) { onClose(); onSaved?.(); }
-          })();
-        }} />}
-        {method === 'paystack' && ref && <p className="rounded-lg bg-oksoft p-2.5 text-sm text-ok">Paystack confirmed ({ref}). The app is attaching the verified payment to this order.</p>}
+        {collecting && <PaystackModal amount={Number(amount) || 0} purpose="order" orderId={order.id} onClose={() => setCollecting(false)} onSuccess={(reference) => { setRef(reference); setCollecting(false); }} />}
+        {method === 'paystack' && ref && <p className="rounded-lg bg-oksoft p-2.5 text-sm text-ok">Paystack payment confirmed ({ref}). Press Save to attach it to this order.</p>}
         <Field label="Method"><Select value={method} onChange={(e) => { setMethod(e.target.value as PayMethod); setRef(''); }}>{methods.map((m) => <option key={m} value={m}>{PAY_LABEL[m]}</option>)}</Select></Field>
         <Field label="Amount"><Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))} /></Field>
         {(method === 'transfer' || method === 'pos_terminal') && <Field label={method === 'transfer' ? 'Transfer ID / reference *' : 'POS approval code *'} hint="Each reference can be used once."><Input value={ref} onChange={(e) => setRef(e.target.value)} /></Field>}
@@ -346,21 +357,23 @@ function PayModal({ order, onClose, onSaved, act }: { order: any; onClose: () =>
 
 function DispatchModal({ order, onClose, act }: { order: any; onClose: () => void; act: (fn: () => PromiseLike<any>, ok: string) => Promise<boolean> }) {
   const riders = useAsync(async () => {
-    const { data, error } = await supabase.from('profiles').select('id,full_name,role').in('role', ['rider', 'courier']).eq('is_active', true).order('full_name');
+    const { data, error } = await supabase.from('profiles').select('id,full_name,role,phone').in('role', ['rider', 'courier']).eq('is_active', true).order('full_name');
     if (error) throw error;
     return data as any[];
   }, [], { cacheKey: 'orders.riders' });
   const [assignee, setAssignee] = useState('');
   const [provider, setProvider] = useState('own_rider');
+  const selectedRider = (riders.data ?? []).find((r) => r.id === assignee);
   return (
-    <Modal title="Dispatch order" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!assignee} onClick={() => act(() => supabase.rpc('order_dispatch', { p_order: order.id, p_assignee: assignee, p_provider: provider }), 'Dispatched.')}>Dispatch</Button></>}>
+    <Modal title="Dispatch order" onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!assignee || !selectedRider?.phone?.trim()} onClick={() => act(() => supabase.rpc('order_dispatch', { p_order: order.id, p_assignee: assignee, p_provider: provider }), 'Dispatched.')}>Dispatch</Button></>}>
       <p className="mb-3 text-sm text-muted">Stock is issued from the shelf now. The rider or courier signs in to the delivery app, sees only this job, and confirms delivery with the customer's code.</p>
       <div className="grid gap-3">
         <Field label="Delivery by"><Select value={provider} onChange={(e) => setProvider(e.target.value)}><option value="own_rider">Our own rider</option><option value="third_party">Courier company</option></Select></Field>
         <Field label="Assign to">
-          <Select value={assignee} onChange={(e) => setAssignee(e.target.value)}><option value="">{riders.loading ? 'Loading…' : 'Choose…'}</option>{(riders.data ?? []).filter((r) => (provider === 'own_rider' ? r.role === 'rider' : r.role === 'courier')).map((r) => <option key={r.id} value={r.id}>{r.full_name || r.id.slice(0, 8)}</option>)}</Select>
+          <Select value={assignee} onChange={(e) => setAssignee(e.target.value)}><option value="">{riders.loading ? 'Loading…' : 'Choose…'}</option>{(riders.data ?? []).filter((r) => (provider === 'own_rider' ? r.role === 'rider' : r.role === 'courier')).map((r) => <option key={r.id} value={r.id}>{r.full_name || r.id.slice(0, 8)} · {r.phone || 'phone missing'}</option>)}</Select>
         </Field>
         {riders.data && !riders.data.some((r) => (provider === 'own_rider' ? r.role === 'rider' : r.role === 'courier')) && <p className="text-xs text-warn">No active {provider === 'own_rider' ? 'riders' : 'couriers'} yet. An administrator can add them under Users.</p>}
+        {selectedRider && !selectedRider.phone?.trim() && <p className="text-xs text-warn">This rider has no phone number saved. Update the rider's contact details under Users before dispatch so the customer can call them.</p>}
       </div>
     </Modal>
   );

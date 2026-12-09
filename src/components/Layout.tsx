@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
-  BarChart3, CloudOff, Cloud, Command, CreditCard, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
+  BarChart3, CloudOff, Cloud, Command, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
   Settings as Cog, ShoppingCart, Sun, Truck, Users, Wallet, ClipboardList, X, AlertTriangle, KeyRound, Coins, PackagePlus,
   MapPinned, ServerCog, PauseCircle, PackageCheck,
 } from 'lucide-react';
@@ -28,8 +28,6 @@ const NAV: NavDef[] = [
   { to: '/staff-stock', label: 'Staff stock', icon: PackageCheck, feature: 'stock_custody' },
   { to: '/receiving', label: 'Receiving', icon: PackagePlus, feature: 'receiving' },
   { to: '/sales', label: 'Sales', icon: Receipt, feature: 'sales' },
-  { to: '/credit-accounts', label: 'Customer credit', icon: CreditCard, feature: 'credit_accounts' },
-  { to: '/customers', label: 'Customers', icon: Users, feature: 'customers_manage' },
   { to: '/orders', label: 'Orders', icon: ClipboardList, feature: 'orders' },
   { to: '/deliveries', label: 'Deliveries', icon: Truck, feature: 'deliveries' },
   { to: '/tracking', label: 'Live tracking', icon: MapPinned, feature: 'tracking' },
@@ -37,18 +35,16 @@ const NAV: NavDef[] = [
   { to: '/shifts', label: 'Cash-up', icon: Coins, feature: 'shifts' },
   { to: '/expenses', label: 'Expenses', icon: Wallet, feature: 'expenses' },
   { to: '/reports', label: 'Reports', icon: BarChart3, feature: 'reports' },
-  { to: '/audit', label: 'Audit trail', icon: ClipboardList, feature: 'history' },
   { to: '/users', label: 'Users', icon: Users, feature: 'users' },
   { to: '/system', label: 'System', icon: ServerCog, feature: 'system' },
   { to: '/settings', label: 'Settings', icon: Cog, feature: 'settings' },
-  { to: '/wholesale', label: 'Wholesale & master stock', icon: PackagePlus, feature: 'wholesale' },
 ];
 
 export function Logo({ size = 32 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 80 80" role="img" aria-label="AKAA PHARMACY Rx logo">
-      <path d="M29 4h22v24h25v22H51v26H29V50H4V28h25z" fill="#078b50" />
-      <text x="40" y="46" textAnchor="middle" fontFamily="Arial,sans-serif" fontWeight="700" fontSize="20" fill="#fff">Rx</text>
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
+      <rect width="64" height="64" rx="14" fill="var(--brand)" />
+      <path d="M26 14h12v12h12v12H38v12H26V38H14V26h12z" fill="var(--brand-fg)" />
     </svg>
   );
 }
@@ -171,6 +167,7 @@ function CommandPalette({ items, onClose }: { items: { label: string; to: string
 
 export default function Layout() {
   const { profile, signOut, offlineMode } = useAuth();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -180,7 +177,7 @@ export default function Layout() {
   const online = useOnline();
   const paused = usePaused();
 
-  const nav = NAV.filter((n) => can(profile?.role, n.feature, profile?.permission_keys));
+  const nav = NAV.filter((n) => can(profile?.role, n.feature));
   const title = nav.find((n) => (n.to === '/' ? loc.pathname === '/' : loc.pathname.startsWith(n.to)))?.label ?? 'AKAA PHARMACY';
 
   useEffect(() => { setOpen(false); document.title = `${title} · AKAA PHARMACY`; }, [loc.pathname, title]);
@@ -200,7 +197,14 @@ export default function Layout() {
   useEffect(() => {
     if (!profile) return;
     const branch = profile.branch_id ?? null;
-    return startRealtime(() => { void syncAll(branch); });
+    return startRealtime(() => { void syncAll(branch); }, (table, payload) => {
+      const row = payload?.new || {};
+      if (table === 'orders' && payload?.eventType === 'INSERT' && row.channel === 'online') {
+        toast(`New customer order ${row.order_no || ''} received.`, 'info');
+      } else if (table === 'order_events' && /CUSTOMER|report|pharmacist|payment/i.test(row.note || '')) {
+        toast(`Customer order update: ${row.note || 'Order activity changed'}`, 'info');
+      }
+    });
   }, [profile?.id, profile?.branch_id]);
 
   useEffect(() => {
@@ -221,7 +225,7 @@ export default function Layout() {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2.5 px-4 py-4"><Logo /><div><p className="font-semibold leading-tight tracking-tight text-[#078b50]">AKAA PHARMACY</p><p className="text-xs text-muted">Pharmacy management</p></div></div>
+      <div className="flex items-center gap-2.5 px-4 py-4"><Logo /><div><p className="font-semibold leading-tight">AKAA PHARMACY</p><p className="text-xs text-muted">Pharmacy management</p></div></div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 py-2">
         {nav.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.to === '/'}

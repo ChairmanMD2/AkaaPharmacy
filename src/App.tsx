@@ -11,8 +11,6 @@ import { can, isCourier, type Feature } from './lib/permissions';
 const PaystackReturn = lazy(() => import('./pages/PaystackReturn'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const POS = lazy(() => import('./pages/POS'));
-const CreditAccounts = lazy(() => import('./pages/CreditAccounts'));
-const Customers = lazy(() => import('./pages/Customers'));
 const Inventory = lazy(() => import('./pages/Inventory'));
 const StaffStock = lazy(() => import('./pages/StaffStock'));
 const Receiving = lazy(() => import('./pages/Receiving'));
@@ -28,12 +26,11 @@ const Settings = lazy(() => import('./pages/Settings'));
 const Tracking = lazy(() => import('./pages/Tracking'));
 const Courier = lazy(() => import('./pages/Courier'));
 const System = lazy(() => import('./pages/System'));
-const Wholesale = lazy(() => import('./pages/Wholesale'));
-const Audit = lazy(() => import('./pages/Audit'));
+const CustomerShop = lazy(() => import('./pages/CustomerShop'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
-  if (!can(profile?.role, feature, profile?.permission_keys)) return <Navigate to='/no-access' replace />;
+  if (!can(profile?.role, feature)) return <Navigate to={isCourier(profile?.role) ? '/courier' : '/'} replace />;
   return children;
 }
 
@@ -42,15 +39,17 @@ function Gate() {
   if (loading) return <Spinner label="Loading…" />;
   if (session && recovery) return <SetPassword reason="recovery" />;
   if (session && mustChange) return <SetPassword reason="first" />;
+  if (window.location.pathname.startsWith('/shop')) return <Suspense fallback={<Spinner label="Loading shop…" />}><CustomerShop /></Suspense>;
   if (!session && !profile) return <Login />;
   if (!profile) return <Spinner label="Loading your account…" />;
-  if (!profile.is_active || profile.role === 'customer') {
+  if (profile.role === 'customer') return <Navigate to="/shop" replace />;
+  if (!profile.is_active) {
     return (
       <div className="bg-login flex min-h-full items-center justify-center p-4">
         <Card className="max-w-md p-6 text-center">
-          <h1 className="text-lg font-semibold">{profile.role === 'customer' ? 'Staff app' : 'Waiting for activation'}</h1>
+          <h1 className="text-lg font-semibold">'Waiting for activation'</h1>
           <p className="mt-2 text-sm text-muted">
-            {profile.role === 'customer' ? 'The staff workspace is separate from the customer storefront. Open AKAA PHARMACY Shop to browse medicines, place orders and track deliveries.' : 'Your account has been created but an administrator has not activated it yet. Please contact your administrator.'}
+            'Your account has been created but an administrator has not activated it yet. Please contact your administrator.'
           </p>
           <Button className="mt-4" onClick={signOut}>Sign out</Button>
         </Card>
@@ -68,8 +67,6 @@ function Gate() {
           <Route path="staff-stock" element={<Guard feature="stock_custody"><StaffStock /></Guard>} />
           <Route path="receiving" element={<Guard feature="receiving"><Receiving /></Guard>} />
           <Route path="sales" element={<Guard feature="sales"><Sales /></Guard>} />
-          <Route path="credit-accounts" element={<Guard feature="credit_accounts"><CreditAccounts /></Guard>} />
-          <Route path="customers" element={<Guard feature="customers_manage"><Customers /></Guard>} />
           <Route path="orders" element={<Guard feature="orders"><Orders /></Guard>} />
           <Route path="deliveries" element={<Guard feature="deliveries"><Deliveries /></Guard>} />
           <Route path="tracking" element={<Guard feature="tracking"><Tracking /></Guard>} />
@@ -77,12 +74,9 @@ function Gate() {
           <Route path="shifts" element={<Guard feature="shifts"><Shifts /></Guard>} />
           <Route path="expenses" element={<Guard feature="expenses"><Expenses /></Guard>} />
           <Route path="reports" element={<Guard feature="reports"><Reports /></Guard>} />
-          <Route path="audit" element={<Guard feature="history"><Audit /></Guard>} />
           <Route path="users" element={<Guard feature="users"><Users /></Guard>} />
           <Route path="system" element={<Guard feature="system"><System /></Guard>} />
           <Route path="settings" element={<Guard feature="settings"><Settings /></Guard>} />
-          <Route path="wholesale" element={<Guard feature="wholesale"><Wholesale /></Guard>} />
-          <Route path="no-access" element={<Card className="mx-auto mt-12 max-w-lg p-6 text-center"><h1 className="text-lg font-semibold">No duties assigned</h1><p className="mt-2 text-sm text-muted">Your account does not currently have permission to open this screen. Contact the administrator to assign the duties you need.</p></Card>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

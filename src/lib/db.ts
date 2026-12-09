@@ -80,7 +80,6 @@ class AppDB extends Dexie {
       customer_orders: 'id, user_id, status, created_at, order_id',
       custody: 'batch_id, drug_id, branch_id',
     });
-
   }
 }
 
