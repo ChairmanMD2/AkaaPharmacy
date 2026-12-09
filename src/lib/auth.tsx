@@ -90,7 +90,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       channel.on('postgres_changes', { event: '*', schema: 'public', table: 'staff_job_role_permissions', filter: 'job_role_id=eq.' + profile.job_role_id }, refresh);
     }
     channel.subscribe();
-    return () => { void supabase.removeChannel(channel); };
+    // Table events can be missed (offline, sleeping phone, dropped socket), so also refresh when the
+    // window regains focus, the connection returns, and every 30 seconds while the app is visible.
+    let refreshing = false;
+    const safeRefresh = async () => {
+      if (refreshing || !navigator.onLine || document.visibilityState === 'hidden') return;
+      refreshing = true;
+      try { await loadProfile(session); } finally { refreshing = false; }
+    };
+    const onVisible = () => { void safeRefresh(); };
+    const timer = window.setInterval(onVisible, 30000);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+      void supabase.removeChannel(channel);
+    };
   }, [session, profile?.id, profile?.job_role_id, loadProfile]);
 
   // Sign-in goes through a server-side gate that counts wrong passwords (5 per email, 30 per network address, 15-minute lock).
