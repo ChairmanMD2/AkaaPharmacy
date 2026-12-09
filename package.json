@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "android:add": "cap add android",
-    "android:sync": "cap sync android"
+    "android:sync": "cap sync android",
+    "build:customer-android": "vite build --config vite.customer.config.ts"
   },
   "dependencies": {
     "@capacitor/android": "8.6.3",
