@@ -173,6 +173,7 @@ function CommandPalette({ items, onClose }: { items: { label: string; to: string
 
 export default function Layout() {
   const { profile, signOut, offlineMode } = useAuth();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -202,7 +203,15 @@ export default function Layout() {
   useEffect(() => {
     if (!profile) return;
     const branch = profile.branch_id ?? null;
-    return startRealtime(() => { void syncAll(branch); });
+    return startRealtime(() => { void syncAll(branch); }, (table, payload) => {
+      // Row security decides what this device hears about; staff without order duties receive nothing here.
+      const row = payload?.new || {};
+      if (table === 'orders' && payload?.eventType === 'INSERT' && row.channel === 'online') {
+        toast(`New customer order ${row.order_no || ''} received.`, 'info');
+      } else if (table === 'order_events' && /CUSTOMER|report|payment/i.test(row.note || '')) {
+        toast(`Customer order update: ${row.note || 'Order activity changed'}`, 'info');
+      }
+    });
   }, [profile?.id, profile?.branch_id]);
 
   useEffect(() => {

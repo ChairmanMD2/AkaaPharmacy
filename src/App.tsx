@@ -32,6 +32,7 @@ const Wholesale = lazy(() => import('./pages/Wholesale'));
 const Audit = lazy(() => import('./pages/Audit'));
 const FinancialLedger = lazy(() => import('./pages/FinancialLedger'));
 const TransactionAudit = lazy(() => import('./pages/TransactionAudit'));
+const CustomerShop = lazy(() => import('./pages/CustomerShop'));
 
 function Guard({ feature, children }: { feature: Feature; children: ReactElement }) {
   const { profile } = useAuth();
@@ -44,15 +45,18 @@ function Gate() {
   if (loading) return <Spinner label="Loading…" />;
   if (session && recovery) return <SetPassword reason="recovery" />;
   if (session && mustChange) return <SetPassword reason="first" />;
+  // The customer storefront lives at /shop and has its own sign-in; staff and courier screens never render here.
+  if (window.location.pathname.startsWith('/shop')) return <Suspense fallback={<Spinner label="Loading shop…" />}><CustomerShop /></Suspense>;
   if (!session && !profile) return <Login />;
   if (!profile) return <Spinner label="Loading your account…" />;
-  if (!profile.is_active || profile.role === 'customer') {
+  if (profile.role === 'customer') return <Navigate to="/shop" replace />;
+  if (!profile.is_active) {
     return (
       <div className="bg-login flex min-h-full items-center justify-center p-4">
         <Card className="max-w-md p-6 text-center">
-          <h1 className="text-lg font-semibold">{profile.role === 'customer' ? 'Staff app' : 'Waiting for activation'}</h1>
+          <h1 className="text-lg font-semibold">Waiting for activation</h1>
           <p className="mt-2 text-sm text-muted">
-            {profile.role === 'customer' ? 'The staff workspace is separate from the customer storefront. Open AKAA PHARMACY Shop to browse medicines, place orders and track deliveries.' : 'Your account has been created but an administrator has not activated it yet. Please contact your administrator.'}
+            Your account has been created but an administrator has not activated it yet. Please contact your administrator.
           </p>
           <Button className="mt-4" onClick={signOut}>Sign out</Button>
         </Card>

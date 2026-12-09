@@ -6,7 +6,7 @@ The Android application ID is `com.akaapharmacy.customer` and the app name is **
 
 - Capacitor 8.6.3, Android platform 8.6.3, App plugin 8.1.2.
 - Android compile SDK API 36; the minimum SDK is inherited from the Capacitor 8 Android template defaults.
-- The customer screen source is restored from the checked-in compressed payload before build.
+- The customer screen is ordinary source: `src/pages/CustomerShop.tsx` plus the modules in `src/shop/`. There is no restore step.
 - `customer.html` and `src/main-customer.tsx` mount only `CustomerShop`, wrapped by the existing `AuthProvider` and `ToastProvider`. Shared customer dependencies include Supabase, IndexedDB/Dexie, offline outbox/reconnect sync and the delivery map.
 - The Android build outputs to `dist-customer`; Capacitor packages that folder. The normal staff web application continues to build to `dist`.
 - The app uses a bundled local storefront shell. Customer accounts, live stock, order submission, Paystack, delivery updates and live GPS still require connectivity.
@@ -17,7 +17,7 @@ The Android application ID is `com.akaapharmacy.customer` and the app name is **
 
 GitHub Actions workflow: `.github/workflows/build-customer-android.yml`.
 
-The workflow restores the customer source, runs unit tests, TypeScript and the standard Vite build, creates the isolated customer-only Vite bundle, checks that the staff-page chunks are absent, creates/synchronizes the Capacitor Android project, configures the branded Android manifest/resources, builds `assembleDebug`, and uploads the APK as `akaa-pharmacy-customer-debug-apk`.
+The workflow runs unit tests, TypeScript and the standard Vite build, creates the isolated customer-only Vite bundle, checks that the staff-page chunks are absent, creates/synchronizes the Capacitor Android project, configures the branded Android manifest/resources, builds `assembleDebug`, and uploads the APK as `akaa-pharmacy-customer-debug-apk`.
 
 Open GitHub → Actions → **Build AKAA PHARMACY Customer Android** to download the latest successful artifact. The artifact is a ZIP containing the debug APK and is retained for 14 days. A debug APK is for internal testing, not Play Store submission.
 

@@ -16,9 +16,9 @@ const KEYS: { key: string; label: string; hint?: string; number?: boolean }[] = 
   { key: 'business_phone', label: 'Phone (printed on receipts)' },
   { key: 'currency_symbol', label: 'Currency symbol' },
   { key: 'default_delivery_fee', label: 'Default delivery fee', number: true },
-  { key: 'bank_name', label: 'Bank name for customer transfers', hint: 'Shown to customers at checkout when they choose bank transfer.' },
-  { key: 'bank_account_name', label: 'Bank account name', hint: 'Enter the exact beneficiary name customers should pay.' },
-  { key: 'bank_account_number', label: 'Bank account number', hint: 'Shown at customer checkout. Check it carefully before saving.' },
+  { key: 'bank_name', label: 'Customer bank transfer - bank name' },
+  { key: 'bank_account_name', label: 'Customer bank transfer - account name' },
+  { key: 'bank_account_number', label: 'Customer bank transfer - account number' },
   { key: 'expiry_warning_days', label: 'Expiry warning (days)', number: true },
   { key: 'receipt_footer', label: 'Receipt footer message' },
 ];
@@ -80,7 +80,8 @@ export default function Settings() {
     setBusy(true);
     const rows: { key: string; value: any }[] = KEYS.map((k) => ({ key: k.key, value: k.number ? Number(vals[k.key] || 0) : (vals[k.key] ?? '') }));
     rows.push({ key: 'paystack_enabled', value: vals.paystack_enabled === 'true' });
-    rows.push({ key: 'require_receipt_ref', value: false });
+    rows.push({ key: 'customer_demo_payments_enabled', value: vals.customer_demo_payments_enabled !== 'false' });
+    rows.push({ key: 'require_receipt_ref', value: vals.require_receipt_ref !== 'false' });
     rows.push({ key: 'discount_policy', value: Object.fromEntries(Object.entries(pol).map(([r, p]) => [r, { allowed: p.allowed, max_pct: Math.min(100, Math.max(0, Number(p.max_pct) || 0)) }])) });
     const { error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'key' });
     setBusy(false);
@@ -97,11 +98,11 @@ export default function Settings() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Business details, customer bank transfer instructions and payment defaults" />
+      <PageHeader title="Settings" subtitle="Business details used on receipts and defaults" />
       {s.loading && !s.data ? <Spinner /> : s.error ? <ErrorBox message={s.error} onRetry={s.reload} /> : (
         <Card className="p-4">
           <div className="grid gap-3 sm:grid-cols-2">
-            {KEYS.map((k) => <Field key={k.key} label={k.label} hint={k.hint} className={k.key === 'receipt_footer' || k.key === 'business_address' ? 'sm:col-span-2' : ''}><Input value={vals[k.key] ?? ''} inputMode={k.number ? 'decimal' : undefined} onChange={(e) => setVals({ ...vals, [k.key]: e.target.value })} /></Field>)}
+            {KEYS.map((k) => <Field key={k.key} label={k.label} className={k.key === 'receipt_footer' || k.key === 'business_address' ? 'sm:col-span-2' : ''}><Input value={vals[k.key] ?? ''} inputMode={k.number ? 'decimal' : undefined} onChange={(e) => setVals({ ...vals, [k.key]: e.target.value })} /></Field>)}
           </div>
           <div className="mt-4 flex justify-end"><Button variant="primary" loading={busy} onClick={save}>Save settings</Button></div>
         </Card>
@@ -124,8 +125,9 @@ export default function Settings() {
         <p className="mt-2 text-xs text-muted">The rule is saved and audited centrally. Existing earned or paid commission records are not recalculated.</p>
       </Card>}
       <Card className="mt-4 p-4 text-sm">
-        <h2 className="mb-1 font-semibold">Automatic transaction receipts</h2>
-        <p className="text-muted">Every new sale and customer order receives a server-generated reference in the format <b>AP/DD/MM/YY/NNNNN</b>. The number is incremental across the pharmacy and is recorded with the transaction timestamp. Staff no longer need to type a receipt number. Older paper references remain in historical records.</p>
+        <h2 className="mb-1 font-semibold">Receipt numbers at the till</h2>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={vals.require_receipt_ref !== 'false'} onChange={(e) => setVals({ ...vals, require_receipt_ref: String(e.target.checked) })} />The attendant must enter the receipt number before a sale can be completed and printed</label>
+        <p className="mt-1 text-xs text-muted">The number is printed on the receipt, searchable under Sales, and a number used twice is flagged for your review. Remember to press <b>Save settings</b>.</p>
       </Card>
       <Card className="mt-4 p-4 text-sm">
         <h2 className="mb-1 font-semibold">Discount permissions</h2>
@@ -140,7 +142,16 @@ export default function Settings() {
         </div>
       </Card>
       <Card className="mt-4 p-4 text-sm">
-        <h2 className="mb-1 font-semibold">Card and online payments (Paystack)</h2>
+        <h2 className="mb-1 font-semibold">Customer shopping app</h2>
+        <p className="text-muted">Customers can install a separate, mobile-friendly shop from Chrome. They can browse saved products offline, queue orders and submit medical reports privately. Orders sync to the same pharmacy workflow when the connection returns.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-2"><a href={window.location.origin + '/shop'} target="_blank" rel="noreferrer" className="rounded-lg bg-brand px-3 py-2 font-semibold text-white">Open customer shop</a><Button onClick={async()=>{try{await navigator.clipboard.writeText(window.location.origin + '/shop');toast('Customer install link copied.');}catch{toast('Copy failed. Select the link manually.','error');}}}>Copy customer install link</Button></div>
+        <p className="mt-2 break-all text-xs text-muted">{window.location.origin}/shop</p>
+      </Card>
+      <Card className="mt-4 p-4 text-sm">
+        <h2 className="mb-1 font-semibold">Customer payment options</h2>
+        <p className="mb-3 text-muted">Until Paystack is configured, customers can submit bank transfer references or use a clearly labelled demo payment request. Neither option marks an order paid automatically; authorised staff must verify and confirm receipt.</p>
+        <label className="mb-3 flex items-center gap-2"><input type="checkbox" checked={vals.customer_demo_payments_enabled !== 'false'} onChange={(e) => setVals({ ...vals, customer_demo_payments_enabled: String(e.target.checked) })} />Enable demo payment requests (testing only)</label>
+        <h2 className="mb-1 font-semibold">Paystack (future online gateway)</h2>
         <p className="text-muted">Lets staff take card, bank-transfer and USSD payments at the till and on orders. A sale is only recorded as paid after the payment has been confirmed with Paystack.</p>
         <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={vals.paystack_enabled === 'true'} onChange={(e) => setVals({ ...vals, paystack_enabled: String(e.target.checked) })} />Accept Paystack payments (then press <b>Save settings</b>)</label>
         <div className="mt-3 flex flex-wrap items-center gap-2"><Button onClick={checkPaystack}>Check the connection</Button>{psStatus && <span className={psStatus.ok ? 'text-ok' : 'text-bad'}>{psStatus.text}</span>}</div>

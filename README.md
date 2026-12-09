@@ -4,6 +4,22 @@ Offline-first pharmacy POS, inventory, orders and delivery-handoff system (insta
 
 **Stack:** React 19 + Vite + TypeScript + Tailwind v4 · Dexie (IndexedDB) for offline · Supabase (Postgres, Auth, RLS, Storage, Edge Functions) · `vite-plugin-pwa` · Vercel.
 
+## The three apps (one codebase)
+
+| App | Where | Who | Source |
+|---|---|---|---|
+| **Main (staff) app** | `/` | The one main administrator, plus staff whose job titles and duties the administrator assigns | `src/App.tsx`, `src/pages/*`, `src/components/Layout.tsx`, duties in `src/lib/permissions.ts` |
+| **Courier app** | `/courier` | Riders and couriers (delivery code, signature, GPS) | `src/pages/Courier.tsx` |
+| **Customer app** | `/shop` | Customers (phone first, installable) | `src/pages/CustomerShop.tsx` + `src/shop/*` |
+
+The customer app can also be wrapped for Android: `customer.html` + `src/main-customer.tsx` + `vite.customer.config.ts`
+(`npm run build:customer-android`, see `docs/CUSTOMER_ANDROID_APP.md`). It mounts only the shop; the staff screens are not bundled.
+
+**Build and deploy.** There is one normal pipeline: `npm run build` (tests, type check, Vite build) and Vercel's default
+build from `main`. There is no restore or patch step; everything under `src/` and `supabase/` is ordinary source.
+Customer-order screens for staff live in `src/pages/Orders.tsx` and follow the same duty checks as the server
+(`orders_review`, `verify_payment`).
+
 ## Design priorities
 
 * **Primarily a computer app.** The main use is on the pharmacy's Windows counter PC and on office computers (keyboard and mouse, barcode scanner, thermal printer). Screens are designed desktop-first. Phone and tablet layouts are supported and kept usable (riders and quick admin checks), but desktop speed and ergonomics come first when there is a trade-off.

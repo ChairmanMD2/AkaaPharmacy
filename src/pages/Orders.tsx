@@ -198,15 +198,29 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const viewRx = (path: string) => setRxPath(path);
 
   const actions: React.ReactNode[] = [];
-  if (o.status === 'placed' && canVerifyPayments && !paystackAutoOrder) {
+  // Customer storefront orders are reviewed first; payment is requested only after stock is reserved.
+  // These match the server rules in customer_order_review (duty: orders_review; Rx approval: pharmacist/admin only).
+  if (o.channel === 'online' && o.status === 'placed' && canHandleRx) {
+    if (!o.requires_prescription) {
+      actions.push(<Button key="customer-accept" variant="primary" onClick={() => act(() => rpc('customer_order_review', { p_order: o.id, p_action: 'accept' }), 'Customer order accepted and in-date stock reserved.')}>Accept & reserve stock</Button>);
+    } else if (canReviewRx) {
+      actions.push(<Button key="rx-reject" onClick={() => setModal('reject')}>Reject prescription</Button>);
+      if (o.prescriptions?.some((r: any) => r.status === 'submitted')) {
+        actions.push(<Button key="rx-approve" variant="primary" onClick={() => act(() => rpc('customer_order_review', { p_order: o.id, p_action: 'approve_rx' }), 'Prescription approved and in-date stock reserved.')}>Approve prescription & reserve stock</Button>);
+      }
+    } else {
+      actions.push(<Button key="rx-forward" onClick={() => act(() => rpc('customer_order_review', { p_order: o.id, p_action: 'forward' }), 'Prescription forwarded to the pharmacist.')}>Forward to pharmacist</Button>);
+    }
+  }
+  if (o.channel !== 'online' && o.status === 'placed' && canVerifyPayments && !paystackAutoOrder) {
     actions.push(<Button key="pay" onClick={() => setModal('pay')}>Record payment</Button>);
     actions.push(<Button key="conf" variant="primary" onClick={() => act(() => rpc('order_confirm_payment', { p_order: o.id }), 'Payment confirmed.')}>{o.payment_mode === 'cod' ? 'Accept (cash on delivery)' : 'Confirm payment'}</Button>);
   }
-  if (o.status === 'payment_confirmed' && o.requires_prescription && canReviewRx) {
+  if (o.channel !== 'online' && o.status === 'payment_confirmed' && o.requires_prescription && canReviewRx) {
     actions.push(<Button key="rej" onClick={() => setModal('reject')}>Reject prescription</Button>);
     actions.push(<Button key="app" variant="primary" onClick={() => act(() => rpc('order_pharmacist_review', { p_order: o.id, p_approve: true }), 'Prescription approved.')}>Approve prescription</Button>);
   }
-  if (((o.status === 'payment_confirmed' && !o.requires_prescription) || o.status === 'pharmacist_approved') && canFulfilOrders)
+  if (o.channel !== 'online' && ((o.status === 'payment_confirmed' && !o.requires_prescription) || o.status === 'pharmacist_approved') && canFulfilOrders)
     actions.push(<Button key="alloc" variant="primary" onClick={() => act(() => rpc('order_allocate', { p_order: o.id }), 'Stock reserved.')}>Reserve stock</Button>);
   if (o.status === 'allocated' && canFulfilOrders) actions.push(<Button key="pack" variant="primary" onClick={() => act(() => rpc('order_pack', { p_order: o.id }), 'Marked as packed.')}>Mark packed</Button>);
   if (o.status === 'packed' && o.fulfilment === 'delivery' && canDispatch)
@@ -228,6 +242,15 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       </ul>
       <p className="mb-4 text-right text-sm tnum"><span className="text-muted">Delivery {money(o.delivery_fee)} · </span><b>Total {money(o.total)}</b></p>
 
+      {o.customer_payment_submitted_at && o.customer_payment_status !== 'paid' && (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
+          <b className="text-amber-900">Customer payment submission — verification required</b>
+          <p className="mt-1 text-xs text-amber-900">Method: {o.customer_payment_method === 'demo' ? 'DEMO (not real funds)' : 'Bank transfer'} · Submitted {fmtDateTime(o.customer_payment_submitted_at)}</p>
+          <p className="mt-1 break-words text-xs text-amber-900">Reference: {o.customer_payment_reference || 'Not supplied'}</p>
+          <p className="mt-1 text-xs text-amber-900">Check the real bank credit before verifying the payment below. A demo request is not proof of payment.</p>
+          {canVerifyPayments && <Button size="sm" className="mt-2" onClick={() => act(() => rpc('customer_reject_payment_submission', { p_order: o.id, p_note: 'Payment details could not be verified. Please contact the pharmacy.' }), 'Payment submission rejected; the customer may send corrected details.')}>Reject submission</Button>}
+        </div>
+      )}
       <h3 className="mb-1 text-sm font-semibold">Payments <span className="font-normal text-muted">({o.payment_mode === 'cod' ? 'cash on delivery' : 'prepaid'} · verified {money(verified)})</span></h3>
       <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
         {!pays.length && <li className="px-3 py-2 text-sm text-muted">No payment recorded.</li>}
@@ -272,7 +295,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       {modal === 'pickup' && <Confirm title="Customer collected?" confirmLabel="Hand over" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_complete_pickup', { p_order: o.id, p_collected_by: text }), 'Order handed over.')}><Field label="Collected by (name)"><Input value={text} onChange={(e) => setText(e.target.value)} autoFocus /></Field></Confirm>}
       {modal === 'cancel' && <Confirm title="Cancel this order?" danger confirmLabel="Cancel order" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_cancel', { p_order: o.id, p_reason: text }), 'Order cancelled.')} message="Reserved stock is released. If the customer already paid, the order is flagged for refund."><Field label="Reason *"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
       {rxPath && <FileViewer bucket="prescriptions" path={rxPath} title="Prescription" onClose={() => setRxPath(null)} />}
-      {modal === 'reject' && <Confirm title="Reject prescription?" danger confirmLabel="Reject & cancel" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_pharmacist_review', { p_order: o.id, p_approve: false, p_note: text }), 'Prescription rejected; order cancelled.')}><Field label="Reason"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
+      {modal === 'reject' && <Confirm title="Reject prescription?" danger confirmLabel="Reject & cancel" onClose={() => setModal(null)} onConfirm={() => act(() => o.channel === 'online' ? rpc('customer_order_review', { p_order: o.id, p_action: 'reject', p_note: text }) : rpc('order_pharmacist_review', { p_order: o.id, p_approve: false, p_note: text }), 'Prescription rejected; order cancelled.')}><Field label="Reason"><Textarea value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
       {modal === 'return' && <Confirm title="Return goods to shelf?" confirmLabel="Return to stock" onClose={() => setModal(null)} onConfirm={() => act(() => rpc('order_return', { p_order: o.id, p_note: text || null }), 'Stock returned.')} message="Use this once the courier has physically brought the goods back and you have checked them."><Field label="Note"><Input value={text} onChange={(e) => setText(e.target.value)} /></Field></Confirm>}
     </Drawer>
   );

@@ -74,16 +74,6 @@ jobs:
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
 
-      - name: Restore the customer storefront source
-        run: node scripts/restore-customer-payloads.mjs
-
-      - name: Inspect restored customer app dependencies
-        run: |
-          echo '--- CUSTOMER SHOP IMPORTS ---'
-          sed -n '1,100p' src/pages/CustomerShop.tsx
-          echo '--- CUSTOMER SHOP EXPORT ---'
-          tail -n 30 src/pages/CustomerShop.tsx
-
       - name: Run tests, type check and production web build
         run: npm run build
 
@@ -98,10 +88,6 @@ jobs:
             echo 'Staff workspace module detected in customer-only build.'
             exit 1
           fi
-
-      - name: Inspect restored customer payment/navigation handling
-        run: |
-          grep -nE 'payment-return|window.location|history.pushState|popstate|Paystack|authorization_url|reference' src/pages/CustomerShop.tsx | head -n 90 || true
 
       - name: Generate Capacitor Android project
         run: |
