@@ -1,4 +1,4 @@
-name: Validate AKAA PHARMACY - latest fixes
+name: Validate AKAA PHARMACY - final review
 
 on:
   push:
@@ -31,5 +31,10 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
+      - name: Report dependency audit
+        shell: bash
+        run: |
+          npm audit --json > npm-audit.json || true
+          node -e "const a=require('./npm-audit.json'); for (const [n,v] of Object.entries(a.vulnerabilities||{})) console.log(n+': '+v.severity+(v.isDirect?' (direct)':' (transitive)')+'; fix='+JSON.stringify(v.fixAvailable)); console.log('Audit summary:', JSON.stringify(a.metadata?.vulnerabilities||{}));"
       - name: Run unit tests, type check and Vite build
         run: npm run build
