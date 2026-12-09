@@ -117,8 +117,8 @@ export default function Settings() {
             </Select>
           </Field>
           {commissionMode === 'percentage'
-            ? <Field label="Commission (%)" hint="The current agreed rate is 50%."><Input inputMode="decimal" value={commissionRate} onChange={(e) => setCommissionRate(e.target.value.replace(/[^\\d.]/g, ''))} /></Field>
-            : <Field label="Agreed fixed amount per successful delivery (₦)" hint="Enter the amount agreed with the courier or rider. No amount is assumed until you save it."><Input inputMode="decimal" value={commissionFixed} onChange={(e) => setCommissionFixed(e.target.value.replace(/[^\\d.]/g, ''))} placeholder="e.g. 500" /></Field>}
+            ? <Field label="Commission (%)" hint="The current agreed rate is 50%."><Input inputMode="decimal" value={commissionRate} onChange={(e) => setCommissionRate(e.target.value.replace(/[^\d.]/g, ''))} /></Field>
+            : <Field label="Agreed fixed amount per successful delivery (₦)" hint="Enter the amount agreed with the courier or rider. No amount is assumed until you save it."><Input inputMode="decimal" value={commissionFixed} onChange={(e) => setCommissionFixed(e.target.value.replace(/[^\d.]/g, ''))} placeholder="e.g. 500" /></Field>}
         </div>
         <div className="mt-3 flex justify-end"><Button variant="primary" loading={commissionBusy} onClick={saveCommission}>Save commission rule</Button></div>
         <p className="mt-2 text-xs text-muted">The rule is saved and audited centrally. Existing earned or paid commission records are not recalculated.</p>
