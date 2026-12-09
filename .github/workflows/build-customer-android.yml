@@ -1,0 +1,86 @@
+name: Build AKAA PHARMACY Customer Android
+
+on:
+  push:
+    branches:
+      - feat/finance-ledger-navigation-and-checkout
+    paths:
+      - 'package.json'
+      - 'src/main.tsx'
+      - 'deployment-payload/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'capacitor.config.ts'
+      - '.github/workflows/build-customer-android.yml'
+      - 'docs/CUSTOMER_ANDROID_APP.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: akaa-customer-android
+  cancel-in-progress: true
+
+jobs:
+  build-debug-apk:
+    name: Build customer debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      VITE_SUPABASE_URL: https://ramstqwcokgxjgfmrtuh.supabase.co
+      VITE_SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJhbXN0cXdjb2tneGpnZm1ydHVoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0NTg2NjEsImV4cCI6MjExMTAzNDY2MX0.xgiaVTDTvGjdOZM3qGHXJfOWeV7A5QRtuNBADkIlTXY"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 17 SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Restore the customer storefront source
+        run: node scripts/restore-customer-payloads.mjs
+
+      - name: Run tests, type check and production web build
+        run: npm run build
+
+      - name: Generate Capacitor Android project
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Apply AKAA PHARMACY Android configuration
+        run: node scripts/configure-customer-android.mjs
+
+      - name: Build debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ahaa-pharmacy-customer-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
