@@ -4,7 +4,7 @@ The Android wrapper is configured as **AKAA PHARMACY**, package ID `com.akaaphar
 
 ## Build architecture
 
-- Capacitor 9.1.1 with the Android platform and App plugin.
+- Capacitor 8.6.3 with the Android platform and App plugin 8.1.2.
 - Vite restores the checked-in compressed customer storefront source before building.
 - Native launch is redirected to `/shop`.
 - The compiled customer storefront is bundled into the APK. Product browsing UI and cached browser data can load without a connection; account authentication, live stock, order submission, Paystack, delivery updates and location synchronization still need connectivity.
