@@ -256,7 +256,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
         </>
       )}
 
-      {job && <DeliveryBox job={job} staff={['admin', 'pharmacist', 'cashier', 'inventory_officer'].includes(role)} />}
+      {job && <DeliveryBox job={job} staff={['admin', 'pharmacist', 'cashier', 'inventory_officer'].includes(role ?? '')} />}
 
       <h3 className="mb-1 mt-4 text-sm font-semibold">History</h3>
       <ol className="space-y-2 border-l border-line pl-4">
