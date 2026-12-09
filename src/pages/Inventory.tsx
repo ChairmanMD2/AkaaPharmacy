@@ -9,7 +9,8 @@ import { errMsg, isNetworkError, supabase } from '../lib/supabase';
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { pullCatalog } from '../lib/sync';
-import { availableToCentral, availableToCentralForDrug } from '../lib/custody';
+import { availableToCentral, availableToCentralForDrug, availableToStaffForDrug } from '../lib/custody';
+import { useStockGate } from '../lib/gate';
 import { daysUntil, downloadCSV, fmtDate, money, num, todayISO, uid } from '../lib/format';
 import type { Batch, Drug } from '../lib/types';
 import { beep, findByBarcode, useBarcodeScanner } from '../lib/scanner';
@@ -36,6 +37,7 @@ export default function Inventory() {
   const drugs = useLiveQuery(() => db.drugs.toArray(), []);
   const batches = useLiveQuery(() => db.batches.toArray(), []);
   const custody = useLiveQuery(() => db.custody.toArray(), [], []);
+  const gated = useStockGate();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [edit, setEdit] = useState<Partial<Drug> | null>(null);
@@ -47,13 +49,13 @@ export default function Inventory() {
     const t = todayISO();
     return (drugs ?? []).map((d) => {
       const bs = (batches ?? []).filter((b) => b.drug_id === d.id && b.quantity_remaining > 0);
-      const available = availableToCentralForDrug(batches ?? [], custody ?? [], d.id);
+      const available = gated ? availableToStaffForDrug(batches ?? [], custody ?? [], d.id, true) : availableToCentralForDrug(batches ?? [], custody ?? [], d.id);
       const live = bs.filter((b) => b.expiry_date >= t).sort((a, b) => a.expiry_date.localeCompare(b.expiry_date));
       const nearest = live[0]?.expiry_date;
       const expiredQty = bs.filter((b) => b.expiry_date < t).reduce((s, b) => s + b.quantity_remaining, 0);
       return { d, available, nearest, expiredQty, expiring: nearest ? daysUntil(nearest) <= 90 : false };
     });
-  }, [drugs, batches, custody]);
+  }, [drugs, batches, custody, gated]);
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -97,7 +99,7 @@ export default function Inventory() {
           </Select>
         </div>
         {!shown.length ? <Empty title="No products found" hint={drugs.length ? 'Try a different search or filter.' : 'Add products one by one, or use Bulk import with your stock spreadsheet.'} /> : (
-          <Table head={['Product', 'Category', 'Price', 'In stock', 'Nearest expiry', 'Status', '']}>
+          <Table head={['Product', 'Category', 'Price', gated ? 'With you' : 'In stock', 'Nearest expiry', 'Status', '']}>
             {shown.slice(0, 300).map(({ d, available, nearest, expiredQty, expiring }) => (
               <tr key={d.id} className="hover:bg-surface2">
                 <Td><div className="font-medium">{d.name}{d.requires_prescription && <ShieldAlert size={13} className="ml-1 inline text-warn" aria-label="Prescription" />}</div><div className="text-xs text-muted">{d.generic_name || d.unit_type}{d.barcode ? ` · ${d.barcode}` : ''}</div></Td>

@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { saveSaleLocal, syncAll } from '../lib/sync';
 import { availableToStaff, availableToStaffForDrug } from '../lib/custody';
+import { useStockGate } from '../lib/gate';
 import { daysUntil, money, num, todayISO } from '../lib/format';
 import type { Drug, PayMethod, PendingSale } from '../lib/types';
 import { PAY_LABEL } from '../lib/types';
@@ -47,6 +48,7 @@ export default function POS() {
   const drugs = useLiveQuery(() => db.drugs.toArray(), []);
   const batches = useLiveQuery(() => db.batches.toArray(), []);
   const custody = useLiveQuery(() => db.custody.toArray(), [], []);
+  const gated = useStockGate();
   const custodyStamp = useLiveQuery(() => db.meta.get('custody_snapshot_at'), [], null);
   const custodyReady = !!custodyStamp?.value;
   const [q, setQ] = useState('');
@@ -90,19 +92,19 @@ export default function POS() {
 
   const avail = useMemo(() => {
     const m = new Map<string, number>();
-    (drugs ?? []).forEach((d) => m.set(d.id, availableToStaffForDrug(batches ?? [], custody ?? [], d.id)));
+    (drugs ?? []).forEach((d) => m.set(d.id, availableToStaffForDrug(batches ?? [], custody ?? [], d.id, gated)));
     return m;
-  }, [drugs, batches, custody]);
+  }, [drugs, batches, custody, gated]);
   const nearest = useMemo(() => {
     const m = new Map<string, string>();
     const t = todayISO();
     (batches ?? []).forEach((b) => {
-      if (b.expiry_date < t || availableToStaff(b, custody ?? []) <= 0) return;
+      if (b.expiry_date < t || availableToStaff(b, custody ?? [], gated) <= 0) return;
       const cur = m.get(b.drug_id);
       if (!cur || b.expiry_date < cur) m.set(b.drug_id, b.expiry_date);
     });
     return m;
-  }, [batches, custody]);
+  }, [batches, custody, gated]);
 
   const results = useMemo(() => {
     const s = dq.trim().toLowerCase();
@@ -375,7 +377,7 @@ export default function POS() {
     <div className="grid gap-4 pb-20 lg:grid-cols-[1fr_400px] lg:pb-0">
       <div className="min-w-0">
         {!custodyReady && <Card className="mb-3 border border-warn p-3 text-sm text-warn">Connect and sync stock custody before making a sale. This ensures the till excludes stock already issued to other staff.</Card>}
-      {custodyReady && <p className="mb-3 text-xs text-muted">Stock issued to you is included in your sellable balance. Stock issued to other staff is excluded from this till.</p>}
+      {custodyReady && <p className="mb-3 text-xs text-muted">{gated ? 'You can sell only the stock the administrator has allocated to you. When it runs low, ask for more under Staff stock.' : 'Stock issued to you is included in your sellable balance. Stock issued to other staff is excluded from this till.'}</p>}
       <div className="mb-3 flex items-center gap-2">
           <SearchInput inputRef={searchRef} onKeyDown={onScan} value={q} onChange={setQ} placeholder="Search name, generic or scan barcode…  (F2)" className="flex-1" />
           <CameraButton onCode={scanned} label="Camera" />

@@ -29,8 +29,10 @@ export function custodyForBatch(
 }
 
 /** POS may use the signed-in staff member's accepted stock plus unassigned central stock. */
-export function availableToStaff(batch: Batch, snapshots: StaffCustodySnapshot[]): number {
+export function availableToStaff(batch: Batch, snapshots: StaffCustodySnapshot[], gated = false): number {
   const custody = custodyForBatch(snapshots, batch.id);
+  // Behind the stock gate a person can sell only what was allocated to them.
+  if (gated) return Math.max(0, Math.min(custody.my_held, batch.quantity_remaining - batch.quantity_reserved));
   const heldByOthers = Math.max(0, custody.total_held - custody.my_held);
   return Math.max(0, batch.quantity_remaining - batch.quantity_reserved - heldByOthers);
 }
@@ -45,11 +47,12 @@ export function availableToStaffForDrug(
   batches: Batch[],
   snapshots: StaffCustodySnapshot[],
   drugId: string,
+  gated = false,
 ): number {
   const today = todayISO();
   return batches
     .filter((batch) => batch.drug_id === drugId && batch.expiry_date >= today)
-    .reduce((sum, batch) => sum + availableToStaff(batch, snapshots), 0);
+    .reduce((sum, batch) => sum + availableToStaff(batch, snapshots, gated), 0);
 }
 
 export function availableToCentralForDrug(

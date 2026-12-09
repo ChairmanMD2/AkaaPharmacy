@@ -359,12 +359,13 @@ export default function StaffStock() {
       <Card className="mb-4 p-4">
         <div className="mb-3 flex items-center gap-2"><ClipboardList size={18} /><h2 className="font-semibold">Your accepted stock</h2></div>
         {loading ? <Spinner /> : !myBalances.length ? <Empty title="You do not currently hold issued stock" hint="A stock issue becomes yours only after you accept its voucher." /> : (
-          <Table head={['Product / batch','Expiry','Held','Return pending','Available to sell']}>
+          <Table head={['Product / batch','Expiry','Held','Return pending','Available to sell','']}>
             {myBalances.map((row) => (
               <tr key={row.batch_id}>
                 <Td>{drugById.get(row.drug_id)?.name ?? 'Product'}<div className="text-xs text-muted">{row.batch_number}</div></Td>
                 <Td>{fmtDate(row.expiry_date)}</Td><Td className="tnum">{num(row.quantity_held)}</Td>
                 <Td className="tnum">{num(row.pending_return)}</Td><Td className="tnum font-semibold">{num(row.sellable_quantity)}</Td>
+                <Td><Button size="sm" disabled={!online} title="Tell the administrator you need more of this item" onClick={async () => { const { error } = await supabase.rpc('staff_request_restock', { p_drug: row.drug_id, p_note: row.sellable_quantity <= 0 ? 'Finished' : null }); toast(error ? errMsg(error) : 'The administrator has been told you need more.', error ? 'error' : 'ok'); }}>Ask for more</Button></Td>
               </tr>
             ))}
           </Table>

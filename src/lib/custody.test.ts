@@ -78,4 +78,16 @@ describe('staff stock custody arithmetic', () => {
     const snapshots = [held('others', 8, 0)];
     expect(allocateFEFOWithCustody(rows, snapshots, 'd1', 2)).toEqual([]);
   });
+
+  it('behind the stock gate a person can sell only what was allocated to them', () => {
+    const b = batch('b1', '2027-01-01', 20, 2);
+    const snapshots = [held('b1', 8, 5)];
+    expect(availableToStaff(b, snapshots, true)).toBe(5);
+    expect(availableToStaff(b, [], true)).toBe(0);
+    expect(availableToStaffForDrug([b, batch('b2', '2027-02-01', 9)], [held('b1', 8, 5), held('b2', 3, 3)], 'd1', true)).toBe(8);
+  });
+  it('the gate never lets custody exceed what is physically unreserved', () => {
+    const b = batch('b1', '2027-01-01', 6, 4);
+    expect(availableToStaff(b, [held('b1', 6, 6)], true)).toBe(2);
+  });
 });
