@@ -36,6 +36,11 @@ BEGIN
   FROM public.profiles
   WHERE id <> v_general_admin AND (role = 'admin' OR job_role_id = v_admin_role);
 
+  -- Move the designated owner first, so the legacy Administrator title has no protected admin account attached.
+  UPDATE public.profiles
+  SET role = 'admin', job_role_id = v_general_role, is_active = true, updated_at = now()
+  WHERE id = v_general_admin;
+
   -- The Administrator title is now a restricted staff title, not a second super-admin role.
   UPDATE public.profiles
   SET role = 'cashier', job_role_id = v_admin_role, updated_at = now()
@@ -49,10 +54,6 @@ BEGIN
 
   -- Clear the former all-access role template. No duties are presumed for these accounts.
   DELETE FROM public.staff_job_role_permissions WHERE job_role_id = v_admin_role;
-
-  UPDATE public.profiles
-  SET role = 'admin', job_role_id = v_general_role, is_active = true, updated_at = now()
-  WHERE id = v_general_admin;
 
   IF EXISTS (SELECT 1 FROM public.profiles WHERE role = 'admin' AND id <> v_general_admin) THEN
     RAISE EXCEPTION 'Unexpected additional unrestricted administrator account remains.';
@@ -292,7 +293,7 @@ DECLARE
   v_def text;
 BEGIN
   SELECT pg_get_functiondef(
-    'public.admin_save_staff_job_role(uuid,text,app_role,text,text[],boolean)'::regprocedure
+    'public.admin_save_staff_job_role(uuid,text,public.app_role,text,text[],boolean)'::regprocedure
   ) INTO v_def;
   EXECUTE replace(v_def,
     'Create admin-level titles only from the protected General administrator or Administrator templates',
