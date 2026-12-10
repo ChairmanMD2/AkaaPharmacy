@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { Button, Card, Field, Input } from '../components/ui';
 import { Logo } from '../components/Layout';
@@ -12,6 +13,7 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,8 +68,13 @@ export default function Login() {
         </div>
         {!configured && <p className="mb-3 rounded-lg bg-badsoft p-3 text-sm text-bad">The app is not set up correctly. Please contact support.</p>}
         <form onSubmit={submit} className="space-y-4">
-          <Field label="Email"><Input type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-          <Field label="Password"><Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+          <Field label="Email"><Input type="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+          <Field label="Password">
+            <div className="relative">
+              <Input type={show ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={password} onChange={(e) => setPassword(e.target.value)} className="pr-11" />
+              <button type="button" aria-label={show ? 'Hide password' : 'Show password'} aria-pressed={show} onClick={() => setShow((s) => !s)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-muted hover:text-fg">{show ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+            </div>
+          </Field>
           {err && <p role="alert" className="rounded-lg bg-badsoft p-2.5 text-sm text-bad">{err}</p>}
           <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy}>Sign in</Button>
         </form>
