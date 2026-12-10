@@ -46,6 +46,8 @@ function Guard({ feature, children }: { feature: Feature; children: ReactElement
 
 function Gate() {
   const { session, profile, loading, signOut, recovery, mustChange } = useAuth();
+  // The public website is always available at /home, signed in or not, in the browser or the installed app.
+  if (window.location.pathname === '/home' || window.location.pathname === '/home/') return <Suspense fallback={<Spinner label="Loading…" />}><Landing /></Suspense>;
   if (loading) return <Spinner label="Loading…" />;
   if (session && recovery) return <SetPassword reason="recovery" />;
   if (session && mustChange) return <SetPassword reason="first" />;

@@ -7,8 +7,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import {
   BarChart3, CloudOff, Cloud, Command, CreditCard, LayoutDashboard, ListPlus, LogOut, Menu, Moon, Package, Receipt, RefreshCw,
   Settings as Cog, ShoppingCart, Sun, Truck, Users, Wallet, ClipboardList, X, AlertTriangle, KeyRound, Coins, PackagePlus,
-  MapPinned, ServerCog, PauseCircle, PackageCheck, MessagesSquare, Megaphone, WalletCards, FileClock,
-} from 'lucide-react';
+  MapPinned, ServerCog, PauseCircle, PackageCheck, MessagesSquare, Megaphone, WalletCards, FileClock, Globe } from 'lucide-react';
 import { PasswordForm } from './PasswordForm';
 import { useAuth } from '../lib/auth';
 import { can, type Feature } from '../lib/permissions';
@@ -261,6 +260,7 @@ export default function Layout() {
       </nav>
       <div className="border-t border-line p-3">
         <div className="mb-2 px-1"><p className="truncate text-sm font-medium">{profile?.full_name || 'Signed in'}</p><p className="text-xs text-muted">{profile ? ROLE_LABEL[profile.role] : ''}</p></div>
+        <a href="/home" target="_blank" rel="noreferrer" className="mb-2 flex items-center gap-2 rounded-lg px-1 py-1.5 text-xs font-medium text-muted hover:text-fg"><Globe size={14} />View the public website</a>
         <div className="flex gap-2">
           <Button className="flex-1 whitespace-nowrap px-2" onClick={() => { setOpen(false); setAccount(true); }}><KeyRound size={15} />Account</Button>
           <Button className="flex-1 whitespace-nowrap px-2" onClick={signOut}><LogOut size={15} />Sign out</Button>

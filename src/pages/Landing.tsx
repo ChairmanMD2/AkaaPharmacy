@@ -20,13 +20,16 @@ export default function Landing() {
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     document.title = 'AKAA PHARMACY | Quality medicines, delivered';
+    // /home repeats the front page, so keep it out of search results (the front page at / is the one to find)
+    let robots: HTMLMetaElement | null = null;
+    if (window.location.pathname.startsWith('/home')) { robots = document.createElement('meta'); robots.name = 'robots'; robots.content = 'noindex'; document.head.appendChild(robots); }
     let alive = true;
     void supabase.rpc('public_site').then(({ data, error }) => {
       if (!alive) return;
       if (!error && data && typeof data === 'object' && (data as any).business) { setSite(data as Site); try { localStorage.setItem(CACHE, JSON.stringify(data)); } catch { /* ignore */ } }
       setLoaded(true);
     });
-    return () => { alive = false; };
+    return () => { alive = false; robots?.remove(); };
   }, []);
 
   const name = site?.business.name || 'AKAA PHARMACY';
@@ -61,7 +64,7 @@ export default function Landing() {
       </div>
       <header className="sticky top-0 z-30 border-b border-slate-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
-          <a href="/" aria-label={name + ' home'}><AkaaBrand size={40} /></a>
+          <a href={window.location.pathname.startsWith('/home') ? '/home' : '/'} aria-label={name + ' home'}><AkaaBrand size={40} /></a>
           <nav aria-label="Site" className="flex items-center gap-1 text-sm font-semibold">
             {nav.map(([h, l]) => <a key={h} href={h} className="hidden rounded-full px-3 py-2 text-slate-600 hover:bg-slate-100 lg:block">{l}</a>)}
             <a href="/shop" className="rounded-full bg-[#078b50] px-4 py-2 text-white shadow-sm hover:bg-emerald-800">Order online</a>
