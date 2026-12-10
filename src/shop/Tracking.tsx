@@ -77,7 +77,7 @@ export function Tracking({ order, job, online }: { order: Order; job: DeliveryJo
           <div className="h-[230px]"><Suspense fallback={<div className="grid h-full place-items-center bg-slate-50 text-xs text-slate-500">Loading map…</div>}>
             <LiveDeliveryMap pins={[{ id: order.id, lat: Number(loc.lat), lng: Number(loc.lng), label: job.courier_name || 'Your rider', tone: 'rider', active: true }, ...(pos ? [{ id: order.id + '-you', lat: pos.lat, lng: pos.lng, label: 'You', tone: 'dest' as const }] : [])]} trails={[]} fitKey={order.id + '-' + loc.recorded_at + '-' + (pos?.at || 0)} />
           </Suspense></div>
-          <p className="bg-slate-50 px-3 py-2 text-[10px] text-slate-500">Shows the rider's last reported position, which may be a little behind.</p>
+          <p className="bg-slate-50 px-3 py-2 text-[10px] text-slate-500">{locAge !== null && locAge > 2 ? `The rider's phone last reported ${locAge} min ago. It may be out of signal or the rider may have switched to another app. The position updates again as soon as it reconnects.` : "Shows the rider's last reported position, which may be a little behind."}</p>
         </div>
       ) : <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-500">{job.status === 'assigned' ? 'A rider has been assigned. The map appears once they pick up your order.' : job.status === 'delivered' ? 'Your order was delivered.' : job.status === 'failed' ? 'The rider could not complete the delivery. Please call the pharmacy.' : 'Rider location is not available yet.'}</p>}
       {active && <>

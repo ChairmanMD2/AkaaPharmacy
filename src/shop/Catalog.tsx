@@ -1,3 +1,4 @@
+import { useBackLayer } from '../lib/backstack';
 import { useMemo, useState } from 'react';
 import { Heart, PackageCheck, Pill, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import type { Cart, Product } from './types';
@@ -116,6 +117,7 @@ function ProductCard({ p, qty, saved, onOpen, onAdd, onSetQty, onToggleSaved }: 
 }
 
 function ProductSheet({ p, qty, saved, onClose, onAdd, onToggleSaved }: { p: Product; qty: number; saved: boolean; onClose: () => void; onAdd: () => void; onToggleSaved: () => void }) {
+  useBackLayer(true, onClose);
   const rows: [string, string][] = [['Generic name', p.generic_name || 'Not listed'], ['Category', p.category || 'Medicine'], ['Pack / unit', p.unit_type || 'Not specified'], ['NAFDAC number', p.nafdac_number || 'Not listed']];
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-950/55 sm:items-center sm:p-4" onClick={onClose} role="presentation">

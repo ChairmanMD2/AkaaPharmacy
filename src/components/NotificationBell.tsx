@@ -1,3 +1,4 @@
+import { useBackLayer } from '../lib/backstack';
 import { useEffect, useRef, useState } from 'react';
 import { Bell, BellOff, Check, Volume2, VolumeX } from 'lucide-react';
 import { askBrowserPermission, setSoundMuted, soundMuted, type AppNotification } from '../lib/notifications';
@@ -16,6 +17,7 @@ export function NotificationBell({ items, unread, onRead, onOpen, align = 'right
   const [muted, setMuted] = useState(soundMuted());
   const [perm, setPerm] = useState<string>(() => ('Notification' in window ? Notification.permission : 'unsupported'));
   const box = useRef<HTMLDivElement>(null);
+  useBackLayer(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };

@@ -6,6 +6,7 @@ import './index.css';
 import App from './App';
 import { registerSW } from 'virtual:pwa-register';
 import { startConnectivity } from './lib/connectivity';
+import { startBackStack } from './lib/backstack';
 
 const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 
@@ -33,6 +34,7 @@ if (isNativeAndroid) {
 }
 
 startConnectivity();
+startBackStack();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

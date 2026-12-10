@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Cloud, CloudOff, MessageCircle, PackageCheck, ShieldCheck, ShoppingBag, ShoppingCart, UserRound } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { ExitPrompt } from '../components/ExitPrompt';
+import { installExitGuard, isInstalledApp, leaveApp } from '../lib/backstack';
 import { useAuth } from '../lib/auth';
 import { useOnline } from '../lib/hooks';
 import { db, type CustomerDraft } from '../lib/db';
@@ -36,6 +39,8 @@ export default function CustomerShop() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const toastTimer = useRef<number | undefined>(undefined);
+  const [exitAsk, setExitAsk] = useState(false);
+  const guard = useRef<ReturnType<typeof installExitGuard> | null>(null);
 
   const notify = useCallback((m: string) => {
     setToast(m); window.clearTimeout(toastTimer.current);
@@ -55,6 +60,17 @@ export default function CustomerShop() {
     if (window.history.state?.akaShopTab && window.history.state.akaShopTab !== 'shop') window.history.back(); else go('shop', true);
   }, [go]);
   useEffect(() => { const h = () => setTab(tabFromHash()); window.addEventListener('popstate', h); return () => window.removeEventListener('popstate', h); }, []);
+  // Installed app: ask before the last Back press would close it; otherwise Back goes one step at a time.
+  useEffect(() => {
+    if (!isInstalledApp() && !Capacitor.isNativePlatform()) return;
+    const g = installExitGuard({
+      atRoot: () => tabFromHash() === 'shop',
+      goHome: () => { window.history.replaceState({ akaShopTab: 'shop' }, '', window.location.pathname + window.location.search + '#shop'); setTab('shop'); },
+      onExitAttempt: () => setExitAsk(true),
+    });
+    guard.current = g;
+    return () => { g.dispose(); guard.current = null; };
+  }, []);
   useEffect(() => {
     const h = (e: Event) => { e.preventDefault(); setInstallPrompt(e); };
     window.addEventListener('beforeinstallprompt', h); return () => window.removeEventListener('beforeinstallprompt', h);
@@ -262,6 +278,7 @@ export default function CustomerShop() {
           })}
         </div>
       </nav>
+      {exitAsk && <ExitPrompt title="Leave AKAA PHARMACY?" message={cart.count > 0 ? 'Your cart is saved on this phone and will be here when you come back.' : undefined} onStay={() => { setExitAsk(false); guard.current?.stay(); }} onExit={() => { setExitAsk(false); void leaveApp(); }} />}
       {toast && <div role="status" aria-live="polite" className="fixed bottom-24 left-1/2 z-[70] w-[min(92vw,460px)] -translate-x-1/2 rounded-xl bg-slate-900 px-4 py-3 text-sm text-white shadow-xl sm:bottom-6">{toast}</div>}
     </div>
   );

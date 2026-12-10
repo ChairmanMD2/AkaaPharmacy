@@ -1,3 +1,4 @@
+import { useBackLayer } from '../lib/backstack';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { NotificationBell } from './NotificationBell';
@@ -189,6 +190,9 @@ export default function Layout() {
   const paused = usePaused();
   const navigate = useNavigate();
   const alerts = useNotifications(profile?.id, (n) => toast(n.title + (n.body ? ' — ' + n.body : ''), n.severity === 'urgent' || n.severity === 'warning' ? 'error' : 'info'));
+
+  useBackLayer(open, () => setOpen(false));
+  useBackLayer(palette, () => setPalette(false));
 
   const alertsAvailable = useRef(true);
   alertsAvailable.current = alerts.available;

@@ -6,6 +6,7 @@ import './index.css';
 import { AuthProvider } from './lib/auth';
 import { ToastProvider } from './components/toast';
 import { startConnectivity } from './lib/connectivity';
+import { startBackStack } from './lib/backstack';
 import CustomerShop from './pages/CustomerShop';
 
 // The Android package is a separate customer-only build. It mounts the actual
@@ -18,6 +19,7 @@ if (isNativeAndroid && (window.location.pathname === '/' || window.location.path
 
 // Keep reconnect/outbox sync behaviour that the online customer storefront uses.
 startConnectivity();
+startBackStack();
 
 if (isNativeAndroid) {
   void NativeApp.addListener('backButton', ({ canGoBack }) => {

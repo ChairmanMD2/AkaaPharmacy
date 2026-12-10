@@ -3,6 +3,9 @@ import { Check, CheckCircle2, Download, LogOut, MapPin, MessagesSquare, Navigati
 import { NotificationBell } from '../components/NotificationBell';
 import { useNotifications } from '../lib/notifications';
 import { ChatPanel } from '../chat/ChatPanel';
+import { Capacitor } from '@capacitor/core';
+import { ExitPrompt } from '../components/ExitPrompt';
+import { installExitGuard, isInstalledApp, leaveApp } from '../lib/backstack';
 import { useAuth } from '../lib/auth';
 import { errMsg, supabase } from '../lib/supabase';
 import { useAsync, useOnline } from '../lib/hooks';
@@ -31,7 +34,16 @@ export default function Courier() {
   const [failText, setFailText] = useState('');
   const [share, setShare] = useState(true);
   const [installEvt, setInstallEvt] = useState<any>(null);
-  const [tab, setTab] = useState<'jobs' | 'earnings' | 'chat'>('jobs');
+  const tabFromHash = (): 'jobs' | 'earnings' | 'chat' => { const v = window.location.hash.slice(1); return v === 'earnings' || v === 'chat' ? v : 'jobs'; };
+  const [tab, setTab] = useState<'jobs' | 'earnings' | 'chat'>(tabFromHash);
+  const [exitAsk, setExitAsk] = useState(false);
+  const guard = useRef<ReturnType<typeof installExitGuard> | null>(null);
+  const goTab = (next: 'jobs' | 'earnings' | 'chat') => {
+    if (next === tab) return;
+    window.history.pushState({ akaCourierTab: next }, '', window.location.pathname + window.location.search + '#' + next);
+    setTab(next); window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+  useEffect(() => { const h = () => setTab(tabFromHash()); window.addEventListener('popstate', h); return () => window.removeEventListener('popstate', h); }, []);
   const [teamRoom, setTeamRoom] = useState<string | null>(null);
   const alerts = useNotifications(profile?.id, (n) => toast(n.title + (n.body ? ' — ' + n.body : ''), n.severity === 'urgent' || n.severity === 'warning' ? 'error' : 'info'));
   useEffect(() => { if (tab === 'chat' && !teamRoom && online) void supabase.rpc('chat_team_room').then(({ data }) => { if (data) setTeamRoom(data as string); }); }, [tab, teamRoom, online]);
@@ -79,6 +91,20 @@ export default function Courier() {
   const active = list.filter((j) => ACTIVE.includes(j.status));
   const done = list.filter((j) => !ACTIVE.includes(j.status));
   const onRoad = active.filter((j) => j.status === 'picked_up' || j.status === 'in_transit');
+  const onRoadCount = useRef(0);
+  onRoadCount.current = onRoad.length;
+  // Installed app: Back goes tab by tab, then asks before closing. A delivery in progress gets a clear warning.
+  useEffect(() => {
+    if (!isInstalledApp() && !Capacitor.isNativePlatform()) return;
+    const g = installExitGuard({
+      atRoot: () => tabFromHash() === 'jobs',
+      goHome: () => { window.history.replaceState({ akaCourierTab: 'jobs' }, '', window.location.pathname + window.location.search + '#jobs'); setTab('jobs'); },
+      onExitAttempt: () => setExitAsk(true),
+    });
+    guard.current = g;
+    return () => { g.dispose(); guard.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const tracking = useRiderTracking(share ? onRoad.map((j) => j.id) : [], share && onRoad.length > 0);
 
   const step = async (j: any, status: string, note?: string) => {
@@ -95,7 +121,7 @@ export default function Courier() {
         <div><p className="text-base font-semibold leading-tight">AKAA PHARMACY Courier</p><p className="text-xs text-white/80">{profile?.full_name}</p></div>
         <div className="flex items-center gap-2">
           {!online && <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2 py-1 text-xs"><WifiOff size={12} />Offline</span>}
-          {alerts.available && <NotificationBell tone="staff" items={alerts.items} unread={alerts.unread} onRead={(ids) => void alerts.markRead(ids)} onOpen={(n) => { if (n.link?.startsWith('/chat')) setTab('chat'); }} />}
+          {alerts.available && <NotificationBell tone="staff" items={alerts.items} unread={alerts.unread} onRead={(ids) => void alerts.markRead(ids)} onOpen={(n) => { if (n.link?.startsWith('/chat')) goTab('chat'); }} />}
           {installEvt && <Button size="sm" onClick={async () => { installEvt.prompt(); await installEvt.userChoice?.catch(() => null); setInstallEvt(null); }}><Download size={14} />Install</Button>}
           <button aria-label="Sign out" onClick={signOut} className="rounded-lg p-2 hover:bg-white/15"><LogOut size={18} /></button>
         </div>
@@ -164,18 +190,19 @@ export default function Courier() {
           </>
         )}
         </>}
-        <p className="pb-4 pt-2 text-center text-[11px] text-muted">Keep this app open with the screen on while you ride so your location reaches the pharmacy. Not installed? In Chrome tap ⋮ then “Install app” or “Add to Home screen”.</p>
+        <p className="pb-4 pt-2 text-center text-[11px] text-muted">Keep this app open on the screen while you ride. If you switch to another app or lock the phone, your location stops reaching the pharmacy until you come back. Not installed? In Chrome tap ⋮ then “Install app” or “Add to Home screen”.</p>
       </main>
 
       <nav aria-label="Courier navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5 backdrop-blur">
         <div className="mx-auto grid max-w-3xl grid-cols-3 gap-1 px-2">
           {([['jobs', 'Deliveries', Truck], ['earnings', 'Earnings', Wallet], ['chat', 'Chat', MessagesSquare]] as const).map(([k, l, Icon]) => (
-            <button key={k} onClick={() => setTab(k)} aria-current={tab === k ? 'page' : undefined} className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold ${tab === k ? 'text-brand' : 'text-muted'}`}>
+            <button key={k} onClick={() => goTab(k)} aria-current={tab === k ? 'page' : undefined} className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold ${tab === k ? 'text-brand' : 'text-muted'}`}>
               <span className="relative"><Icon size={20} />{k === 'jobs' && active.length > 0 && <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-bad px-1 text-[9px] text-white">{active.length}</span>}</span>{l}
             </button>
           ))}
         </div>
       </nav>
+      {exitAsk && <ExitPrompt title="Leave AKAA PHARMACY Courier?" message={onRoadCount.current > 0 ? `You have ${onRoadCount.current} delivery on the road. Your live location is shared only while this app is open on the screen, so the pharmacy and the customer will stop seeing you move.` : undefined} onStay={() => { setExitAsk(false); guard.current?.stay(); }} onExit={() => { setExitAsk(false); void leaveApp(); }} />}
       {deliver && <SignOff job={deliver} online={online} onClose={() => setDeliver(null)} onDone={() => { setDeliver(null); jobs.reload(); }} />}
       {fail && (
         <Modal title="Could not deliver" onClose={() => setFail(null)} footer={<><Button onClick={() => setFail(null)}>Cancel</Button><Button variant="danger" disabled={!failText.trim()} onClick={() => step(fail, 'failed', failText)}>Mark failed</Button></>}>

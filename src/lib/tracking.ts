@@ -41,20 +41,26 @@ export function useRiderTracking(jobIds: string[], enabled: boolean) {
     let wake: any = null;
     const keepAwake = async () => { try { wake = await (navigator as any).wakeLock?.request('screen'); } catch { /* not supported or refused */ } };
     void keepAwake();
-    const onVis = () => { if (document.visibilityState === 'visible') void keepAwake(); };
-    document.addEventListener('visibilitychange', onVis);
-
     const flush = async () => {
       if (!buf.current.length) return;
       const points = buf.current.splice(0, buf.current.length);
       for (const job_id of ids.current) await runOrQueue('track.points', { job_id, points }, `Location trail (${points.length} points)`);
     };
+    const take = (p: GeolocationPosition) => {
+      const fix: Fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy ?? undefined, spd: p.coords.speed ?? undefined, hdg: p.coords.heading ?? undefined, t: new Date(p.timestamp).toISOString() };
+      setState('tracking'); setLast(fix);
+      if (shouldKeep(lastKept.current, fix)) { lastKept.current = fix; buf.current.push(fix); }
+    };
+    // Browsers stop giving a web page the GPS while it is hidden (minimised or screen off). So: send what we have the
+    // moment the app is hidden, and the moment it is shown again take a fresh fix and send it straight away.
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') { void flush(); return; }
+      void keepAwake();
+      navigator.geolocation.getCurrentPosition((p) => { take(p); void flush(); }, () => undefined, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    };
+    document.addEventListener('visibilitychange', onVis);
     const watch = navigator.geolocation.watchPosition(
-      (p) => {
-        const fix: Fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy ?? undefined, spd: p.coords.speed ?? undefined, hdg: p.coords.heading ?? undefined, t: new Date(p.timestamp).toISOString() };
-        setState('tracking'); setLast(fix);
-        if (shouldKeep(lastKept.current, fix)) { lastKept.current = fix; buf.current.push(fix); }
-      },
+      take,
       (e) => setState(e.code === 1 ? 'denied' : 'starting'),
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 },
     );

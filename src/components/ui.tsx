@@ -1,3 +1,4 @@
+import { useBackLayer } from '../lib/backstack';
 import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Loader2, X, Search, Inbox, type LucideIcon } from 'lucide-react';
 
@@ -164,6 +165,7 @@ function useEsc(onClose: () => void) {
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEsc(onClose);
+  useBackLayer(true, onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center no-print" role="dialog" aria-modal="true" aria-label={title}>
       <div className="anim-fade absolute inset-0 bg-black/50" onClick={onClose} />
@@ -181,6 +183,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
 
 export function Drawer({ title, onClose, children, footer }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
   useEsc(onClose);
+  useBackLayer(true, onClose);
   return (
     <div className="fixed inset-0 z-50 no-print" role="dialog" aria-modal="true">
       <div className="anim-fade absolute inset-0 bg-black/50" onClick={onClose} />
