@@ -18,6 +18,15 @@
       ]
     },
     {
+      "source": "/(login|courier|chat|site|pos|inventory|staff-stock|receiving|sales|credit-accounts|customers|orders|deliveries|tracking|wishlist|shifts|expenses|reports|audit|financial-ledger|transaction-audit|users|system|settings|wholesale|no-access)(/.*)?",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {

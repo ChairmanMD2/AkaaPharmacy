@@ -3,6 +3,7 @@ import { RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { useAsync, useDebounced } from '../lib/hooks';
 import { supabase, errMsg } from '../lib/supabase';
 import { fmtDateTime } from '../lib/format';
+import { summariseAudit } from '../lib/humanize';
 import { Badge, Button, Card, ErrorBox, Field, PageHeader, SearchInput, Select, Spinner } from '../components/ui';
 import { ReportView, type Grid } from './reports/common';
 
@@ -48,12 +49,6 @@ const TABLE: Record<string, string> = {
   wishlist_items: 'Wish list',
   auth: 'Sign-ins',
 };
-
-function compact(value: unknown): string {
-  if (value == null) return '—';
-  const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return text.length > 240 ? text.slice(0, 237) + '…' : text;
-}
 
 function localStart(value: string): string | null {
   return value ? new Date(value + 'T00:00:00').toISOString() : null;
@@ -106,13 +101,11 @@ export default function Audit() {
       r.actor_name || r.actor_email || '—',
       ACTION[r.action] ?? r.action,
       TABLE[r.table_name] ?? r.table_name,
-      String(r.record_id ?? '—'),
-      compact(r.old_data),
-      compact(r.new_data),
+      summariseAudit(r.table_name, r.action, r.old_data, r.new_data),
     ]);
     return {
-      head: ['Timestamp', 'Who', 'Action', 'Area', 'Record ID', 'Previous values', 'New values'],
-      kinds: ['text', 'text', 'text', 'text', 'text', 'text', 'text'],
+      head: ['When', 'Who', 'Action', 'Area', 'What happened'],
+      kinds: ['text', 'text', 'text', 'text', 'text'],
       rows,
     };
   }, [log.data]);

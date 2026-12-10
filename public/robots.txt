@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /login
+Disallow: /courier
+Disallow: /shop/payment-return
+
+Sitemap: https://akaa-pharmacy.vercel.app/sitemap.xml
