@@ -1,5 +1,5 @@
 import { useBackLayer } from '../lib/backstack';
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { Children, cloneElement, isValidElement, useEffect, useRef, type ReactElement, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { Loader2, X, Search, Inbox, type LucideIcon } from 'lucide-react';
 
 export const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(' ');
@@ -212,12 +212,24 @@ export function Confirm({ title, message, confirmLabel = 'Confirm', danger, onCo
   );
 }
 
+/**
+ * A table on wide screens; on a phone every row turns into a small card with each value labelled by its column,
+ * so nothing has to be scrolled sideways. The labels come from `head`.
+ */
 export function Table({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) {
+  const labelled = Children.map(children, (row) => {
+    if (!isValidElement(row) || row.type !== 'tr') return row;
+    const cells = Children.toArray((row.props as { children?: ReactNode }).children);
+    return cloneElement(row as ReactElement<{ children?: ReactNode }>, undefined, cells.map((cell, i) => {
+      const h = head[i];
+      return isValidElement(cell) && typeof h === 'string' && h ? cloneElement(cell as ReactElement<Record<string, unknown>>, { 'data-label': h }) : cell;
+    }));
+  });
   return (
     <div className={cx('overflow-x-auto', className)}>
-      <table className="w-full min-w-max text-left text-sm">
+      <table className="rtable w-full min-w-max text-left text-sm">
         <thead><tr className="border-b border-line text-xs uppercase tracking-wide text-muted">{head.map((h, i) => <th key={i} className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
-        <tbody className="divide-y divide-line">{children}</tbody>
+        <tbody className="divide-y divide-line">{labelled}</tbody>
       </table>
     </div>
   );

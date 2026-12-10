@@ -159,6 +159,21 @@ tbody tr { transition: background-color .12s ease; }
   .print-only { display: block !important; }
 }
 
+
+/* Tables on a phone: each row becomes a card, every value labelled by its column (see Table in ui.tsx). */
+@media screen and (max-width: 640px) {
+  .rtable { min-width: 0 !important; width: 100%; }
+  .rtable thead { display: none; }
+  .rtable, .rtable tbody { display: block; }
+  .rtable tbody > tr { display: block; margin: 0 0 10px; padding: 4px 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+  .rtable tbody > tr[class*="bg-"] { background: var(--surface-2); }
+  .rtable tbody > tr > td { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 6px 14px !important; text-align: right; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  .rtable tbody > tr > td::before { content: attr(data-label); flex: 0 0 auto; max-width: 42%; text-align: left; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .rtable tbody > tr > td:not([data-label])::before { display: none; }
+  .rtable tbody > tr > td > * { min-width: 0; }
+  .rtable tbody > tr > td.tnum, .rtable tbody > tr > td[class*="text-right"] { text-align: right; }
+}
+
 /* sign-in backdrop */
 .bg-login {
   background:
