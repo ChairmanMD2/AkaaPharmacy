@@ -18,7 +18,7 @@ export function ReceiptBody({ sale, settings, branch }: { sale: PendingSale; set
         {settings.business_phone && <div>Tel: {settings.business_phone}</div>}
       </div>
       <hr style={{ margin: '6px 0', borderTop: '1px dashed #000' }} />
-      <div style={{ fontWeight: 700 }}>Receipt no.: {sale.receipt_no ?? 'Pending server assignment'}</div>
+      <div style={{ fontWeight: 700 }}>Receipt no.: {sale.receipt_no ?? (typeof navigator !== 'undefined' && navigator.onLine ? 'Getting your number…' : 'Given when it uploads')}</div>
       {!sale.receipt_no && <div>Provisional local ref: {sale.local_ref}</div>}
       {sale.receipt_ref && <div>Legacy paper reference: {sale.receipt_ref}</div>}
       <div>Date: {fmtDateTime(sale.sold_at)}</div>
@@ -49,7 +49,7 @@ export function ReceiptBody({ sale, settings, branch }: { sale: PendingSale; set
       {change > 0 && <Line a="Change" b={money(change)} />}
       <hr style={{ margin: '6px 0', borderTop: '1px dashed #000' }} />
       <div style={{ textAlign: 'center' }}>{settings.receipt_footer ?? 'Thank you for your patronage.'}</div>
-      {!sale.receipt_no && <div style={{ textAlign: 'center', marginTop: 4, fontSize: 10 }}>Provisional receipt – final number is assigned when uploaded.</div>}
+      {!sale.receipt_no && <div style={{ textAlign: 'center', marginTop: 4, fontSize: 10 }}>Temporary receipt: the final number is given as soon as the sale uploads.</div>}
     </div>
   );
 }
@@ -57,7 +57,10 @@ const Line = ({ a, b, bold }: { a: string; b: string; bold?: boolean }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: bold ? 700 : 400 }}><span>{a}</span><span>{b}</span></div>
 );
 
-export function ReceiptModal({ sale, onClose, title = 'Sale complete' }: { sale: PendingSale; onClose: () => void; title?: string }) {
+export function ReceiptModal({ sale: shownSale, onClose, title = 'Sale complete' }: { sale: PendingSale; onClose: () => void; title?: string }) {
+  // The till saves the sale first and uploads it a moment later: pick up the real receipt number the moment it arrives.
+  const stored = useLiveQuery(() => db.pending_sales.get(shownSale.id), [shownSale.id], undefined);
+  const sale: PendingSale = !shownSale.receipt_no && stored?.receipt_no ? { ...shownSale, receipt_no: stored.receipt_no, needs_review: stored.needs_review } : shownSale;
   const settings = useLiveQuery(async () => (await db.meta.get('settings'))?.value ?? {}, [], {} as Record<string, any>);
   const branch = useLiveQuery(() => db.branches.get(sale.branch_id), [sale.branch_id], undefined)?.name;
   return (

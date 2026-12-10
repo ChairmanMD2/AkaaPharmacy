@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Printer } from 'lucide-react';
 import { downloadCSV, fmtDateTime, money, num } from '../../lib/format';
@@ -33,7 +34,32 @@ export const PRESETS: { id: Preset; label: string }[] = [{ id: 'today', label: '
 
 const show = (v: Cell, k: Kind) => (v == null || v === '' ? '' : k === 'money' ? money(v as number) : k === 'num' ? num(v as number) : String(v));
 
-export function ReportView({ title, subtitle, filename, grid, loading, error, extra }: { title: string; subtitle?: string; filename: string; grid: Grid | null; loading?: boolean; error?: string | null; extra?: React.ReactNode }) {
+
+/** The printed page for a table: business name, title, date and the rows. Only shown when printing (the page's own screen view is hidden by the print rules). */
+export function PrintPortal({ title, subtitle, grid }: { title: string; subtitle?: string; grid: Grid }) {
+  const settings = useLiveQuery(async () => (await db.meta.get('settings'))?.value ?? {}, [], {} as Record<string, any>);
+  return createPortal(<div className="printable print-only bg-white p-6 text-black">
+          <h1 className="text-lg font-bold">{settings.business_name ?? 'AkaaPharmacy'}</h1>
+          <h2 className="text-base font-semibold">{title}</h2>
+          {subtitle && <p className="text-xs">{subtitle}</p>}
+          <p className="mb-2 text-xs">Printed {fmtDateTime(new Date().toISOString())}</p>
+          <table className="w-full border-collapse text-xs">
+            <thead><tr className="border-b border-black text-left">{grid.head.map((h, j) => <th key={j} className={`py-1 ${grid.kinds[j] !== 'text' ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
+            <tbody>{grid.rows.map((r, i) => <tr key={i} className="border-b border-gray-300">{r.map((c, j) => <td key={j} className={`py-0.5 ${grid.kinds[j] !== 'text' ? 'text-right' : ''}`}>{show(c, grid.kinds[j])}</td>)}</tr>)}</tbody>
+            {grid.foot && <tfoot><tr className="font-bold">{grid.foot.map((c, j) => <td key={j} className={`pt-1 ${grid.kinds[j] !== 'text' ? 'text-right' : ''}`}>{show(c, grid.kinds[j])}</td>)}</tr></tfoot>}
+          </table>
+        </div>, document.body);
+}
+
+/** Print one of several printable blocks on a page: `printing` says which one to render, `print(key)` renders it and opens the print dialog. */
+export function usePrintable() {
+  const [printing, setPrinting] = useState<string | null>(null);
+  useEffect(() => { const done = () => setPrinting(null); window.addEventListener('afterprint', done); return () => window.removeEventListener('afterprint', done); }, []);
+  const print = (key: string) => { setPrinting(key); window.setTimeout(() => window.print(), 80); };
+  return { printing, print };
+}
+
+export function ReportView({ title, subtitle, filename, grid, loading, error, extra, hidePrint }: { hidePrint?: boolean; title: string; subtitle?: string; filename: string; grid: Grid | null; loading?: boolean; error?: string | null; extra?: React.ReactNode }) {
   const settings = useLiveQuery(async () => (await db.meta.get('settings'))?.value ?? {}, [], {} as Record<string, any>);
   const csv = () => grid && downloadCSV(`${filename}.csv`, [[title], subtitle ? [subtitle] : [], [], grid.head, ...grid.rows, ...(grid.foot ? [grid.foot] : [])]);
   return (
@@ -54,18 +80,7 @@ export function ReportView({ title, subtitle, filename, grid, loading, error, ex
           </Table>
         </div>
       )}
-      {grid && grid.rows.length > 0 && createPortal(
-        <div className="printable print-only bg-white p-6 text-black">
-          <h1 className="text-lg font-bold">{settings.business_name ?? 'AkaaPharmacy'}</h1>
-          <h2 className="text-base font-semibold">{title}</h2>
-          {subtitle && <p className="text-xs">{subtitle}</p>}
-          <p className="mb-2 text-xs">Printed {fmtDateTime(new Date().toISOString())}</p>
-          <table className="w-full border-collapse text-xs">
-            <thead><tr className="border-b border-black text-left">{grid.head.map((h, j) => <th key={j} className={`py-1 ${grid.kinds[j] !== 'text' ? 'text-right' : ''}`}>{h}</th>)}</tr></thead>
-            <tbody>{grid.rows.map((r, i) => <tr key={i} className="border-b border-gray-300">{r.map((c, j) => <td key={j} className={`py-0.5 ${grid.kinds[j] !== 'text' ? 'text-right' : ''}`}>{show(c, grid.kinds[j])}</td>)}</tr>)}</tbody>
-            {grid.foot && <tfoot><tr className="font-bold">{grid.foot.map((c, j) => <td key={j} className={`pt-1 ${grid.kinds[j] !== 'text' ? 'text-right' : ''}`}>{show(c, grid.kinds[j])}</td>)}</tr></tfoot>}
-          </table>
-        </div>, document.body)}
+      {grid && grid.rows.length > 0 && !hidePrint && <PrintPortal title={title} subtitle={subtitle} grid={grid} />}
     </Card>
   );
 }

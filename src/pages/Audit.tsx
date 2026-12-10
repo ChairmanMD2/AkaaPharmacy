@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
-import { RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { Download, Printer, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { useAsync, useDebounced } from '../lib/hooks';
 import { supabase, errMsg } from '../lib/supabase';
 import { fmtDateTime } from '../lib/format';
 import { summariseAudit } from '../lib/humanize';
 import { Badge, Button, Card, ErrorBox, Field, PageHeader, SearchInput, Select, Spinner } from '../components/ui';
-import { ReportView, type Grid } from './reports/common';
+import { PrintPortal, ReportView, usePrintable, type Grid } from './reports/common';
+import { fetchAllPages } from '../lib/fetchAll';
+import { useToast } from '../components/toast';
+import { downloadCSV } from '../lib/format';
 
 const ACTION: Record<string, string> = {
   INSERT: 'Created',
@@ -65,6 +68,10 @@ export default function Audit() {
   const [record, setRecord] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const toast = useToast();
+  const { printing, print } = usePrintable();
+  const [working, setWorking] = useState(false);
+  const [allGrid, setAllGrid] = useState<Grid | null>(null);
   const query = useDebounced(q, 250);
   const actorFilter = useDebounced(actor, 250);
   const recordFilter = useDebounced(record, 250);
@@ -94,21 +101,34 @@ export default function Audit() {
   const actions = useMemo(() => [...new Set((log.data ?? []).map((r) => r.action as string))].sort(), [log.data]);
   const total = log.data?.[0]?.total_count ?? 0;
 
-  const grid: Grid | null = useMemo(() => {
-    if (!log.data) return null;
-    const rows = log.data.map((r) => [
-      fmtDateTime(r.created_at),
-      r.actor_name || r.actor_email || '—',
-      ACTION[r.action] ?? r.action,
-      TABLE[r.table_name] ?? r.table_name,
-      summariseAudit(r.table_name, r.action, r.old_data, r.new_data),
-    ]);
-    return {
-      head: ['When', 'Who', 'Action', 'Area', 'What happened'],
-      kinds: ['text', 'text', 'text', 'text', 'text'],
-      rows,
-    };
-  }, [log.data]);
+  const rowOf = (r: any) => [
+    fmtDateTime(r.created_at),
+    r.actor_name || r.actor_email || '—',
+    ACTION[r.action] ?? r.action,
+    TABLE[r.table_name] ?? r.table_name,
+    summariseAudit(r.table_name, r.action, r.old_data, r.new_data),
+  ];
+  const gridOf = (list: any[]): Grid => ({ head: ['When', 'Who', 'Action', 'Area', 'What happened'], kinds: ['text', 'text', 'text', 'text', 'text'], rows: list.map(rowOf) });
+  const grid: Grid | null = useMemo(() => (log.data ? gridOf(log.data) : null), [log.data]);
+
+  // every audit entry that matches the filters (not only the 500 on screen), for export or printing
+  const loadAll = async (): Promise<any[] | null> => {
+    setWorking(true);
+    try {
+      const { rows, capped } = await fetchAllPages<any>(async (off, size) => {
+        const { data, error } = await supabase.rpc('admin_search_audit', {
+          p_query: query.trim() || null, p_table: table || null, p_action: action || null, p_actor: actorFilter.trim() || null,
+          p_record: recordFilter.trim() || null, p_from: localStart(from), p_to: localEnd(to), p_limit: size, p_offset: off,
+        });
+        if (error) throw error;
+        return (data ?? []) as any[];
+      }, Number(total));
+      if (capped) toast('This is the first 50,000 entries. Narrow the dates to get the rest.', 'info');
+      return rows;
+    } catch (e: any) { toast(errMsg(e), 'error'); return null; } finally { setWorking(false); }
+  };
+  const exportAll = async () => { const all = await loadAll(); if (!all) return; const g = gridOf(all); downloadCSV('akaa-pharmacy-audit-trail.csv', [['AKAA PHARMACY audit trail'], [], g.head, ...g.rows]); };
+  const printAll = async () => { const all = await loadAll(); if (!all) return; setAllGrid(gridOf(all)); print('audit'); };
 
   const clear = () => {
     setQ('');
@@ -123,7 +143,8 @@ export default function Audit() {
   return (
     <>
       <PageHeader title="Audit trail" subtitle="Search staff actions, approvals, payments, stock movements, order events and courier activity"
-        actions={<Button onClick={log.reload} loading={log.loading}><RefreshCw size={15} />Refresh</Button>} />
+        actions={<div className="flex flex-wrap gap-2"><Button onClick={log.reload} loading={log.loading}><RefreshCw size={15} />Refresh</Button><Button onClick={() => void exportAll()} disabled={working || !log.data?.length}><Download size={15} />{working ? 'Preparing…' : `Export all (${Number(total).toLocaleString()})`}</Button><Button onClick={() => void printAll()} disabled={working || !log.data?.length}><Printer size={15} />Print all</Button></div>} />
+      {printing === 'audit' && allGrid && <PrintPortal title="Audit trail" subtitle={`${allGrid.rows.length.toLocaleString()} entries${from || to ? ` · ${from || 'start'} to ${to || 'today'}` : ''}`} grid={allGrid} />}
       <Card className="mb-4 p-3">
         <div className="mb-3 flex items-center gap-2 text-sm"><ShieldCheck size={17} className="text-ok" /><b>Auditable transaction chain</b><Badge>{Number(total).toLocaleString()} matching event(s)</Badge></div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -156,7 +177,7 @@ export default function Audit() {
       </Card>
       {log.loading && !log.data ? <Card className="p-6"><Spinner label="Loading audit trail…" /></Card>
         : log.error ? <Card className="p-4"><ErrorBox message={log.error} onRetry={log.reload} /></Card>
-        : grid && <ReportView title="Audit search results" filename="akaa-pharmacy-audit-trail" grid={grid} loading={log.loading} />}
+        : grid && <ReportView title="Audit search results" filename="akaa-pharmacy-audit-trail" grid={grid} loading={log.loading} hidePrint={printing === 'audit'} />}
     </>
   );
 }

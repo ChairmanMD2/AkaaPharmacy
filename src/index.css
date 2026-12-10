@@ -151,7 +151,9 @@ tbody tr { transition: background-color .12s ease; }
 }
 .print-only { display: none; }
 .report-print { }
+@page report { size: A4; margin: 12mm; }
 @media print {
+  .printable { page: report; }
   .printable, .printable * { visibility: visible !important; }
   .printable { position: absolute; left: 0; top: 0; width: 100%; }
   .print-only { display: block !important; }

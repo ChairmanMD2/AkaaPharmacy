@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, RefreshCw, WalletCards } from 'lucide-react';
+import { Download, Printer, RefreshCw, WalletCards } from 'lucide-react';
 import { supabase, errMsg } from '../lib/supabase';
 import { useAsync, useDebounced } from '../lib/hooks';
 import { downloadCSV, fmtDateTime, money } from '../lib/format';
+import { fetchAllPages } from '../lib/fetchAll';
+import { PrintPortal, usePrintable, type Grid } from './reports/common';
+import { useToast } from '../components/toast';
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, SearchInput, Select, Spinner, Stat, Table, Td } from '../components/ui';
 
 type LedgerRow = {
@@ -24,6 +27,8 @@ export default function FinancialLedger() {
   const [from,setFrom]=useState(''); const [to,setTo]=useState('');
   const [type,setType]=useState(''); const [status,setStatus]=useState('');
   const [branch,setBranch]=useState(''); const [staff,setStaff]=useState(''); const [offset,setOffset]=useState(0);
+  const toast=useToast(); const {printing,print}=usePrintable();
+  const [allRows,setAllRows]=useState<LedgerRow[]|null>(null); const [working,setWorking]=useState(false);
   const [q,setQ]=useState(''); const query=useDebounced(q,250); const staffId=useDebounced(staff,250);
   const branches=useAsync(async()=>{const {data,error}=await supabase.from('branches').select('id,name').order('name');if(error)throw error;return data??[];},[],{cacheKey:'financial.ledger.branches'});
   const staffList=useAsync(async()=>{const {data,error}=await supabase.from('profiles').select('id,full_name,email').neq('role','customer').order('full_name');if(error)throw error;return data??[];},[],{cacheKey:'financial.ledger.staff'});
@@ -48,13 +53,29 @@ export default function FinancialLedger() {
     if(r.entry_type==='courier_commission_payout') a.paid+=Number(r.amount||0);
     return a;
   },{sales:0,received:0,expenses:0,creditIssued:0,creditRepaid:0,payable:0,paid:0}),[rows]);
-  const exportRows=()=>downloadCSV('akaa-pharmacy-financial-ledger.csv',[
-    ['Date','Type','Reference','Description','Direction','Amount','Debit','Credit','Status','Branch','Staff','Counterparty','Related ID','Metadata'],
-    ...rows.map(r=>[r.occurred_at,r.entry_type,r.reference,r.description,r.direction,r.amount,r.debit,r.credit,r.status,r.branch_name,r.actor_name,r.counterparty,r.related_id,JSON.stringify(r.metadata??{})])
-  ]);
+  // every entry that matches the filters, not just the 500 on screen
+  const loadAll=async():Promise<LedgerRow[]|null>=>{
+    setWorking(true);
+    try{
+      const {rows:all,capped}=await fetchAllPages<LedgerRow>(async(off,size)=>{
+        const {data,error}=await supabase.rpc('admin_financial_ledger',{
+          p_from:from?new Date(from+'T00:00:00').toISOString():null,p_to:to?new Date(to+'T23:59:59.999').toISOString():null,
+          p_branch:branch||null,p_type:type||null,p_status:status||null,p_staff:staffId.trim()||null,p_query:query.trim()||null,p_limit:size,p_offset:off});
+        if(error) throw error; return (data??[]) as LedgerRow[];
+      },total);
+      if(capped) toast('This is the first 50,000 entries. Narrow the dates to get the rest.','info');
+      return all;
+    }catch(e:any){toast(errMsg(e),'error');return null;}finally{setWorking(false);}
+  };
+  const gridOf=(list:LedgerRow[]):Grid=>({head:['Date','Type','Reference','What happened','Money','Amount','Status','Branch','By'],kinds:['text','text','text','text','text','money','text','text','text'],
+    rows:list.map(r=>[fmtDateTime(r.occurred_at),label(r.entry_type),r.reference,r.description,r.direction==='in'?'In':r.direction==='out'?'Out':'',Number(r.amount),label(r.status||''),r.branch_name||'',r.actor_name||''])});
+  const exportRows=async()=>{const all=await loadAll(); if(!all) return; const g=gridOf(all);
+    downloadCSV('akaa-pharmacy-financial-ledger.csv',[g.head,...all.map(r=>[r.occurred_at,label(r.entry_type),r.reference,r.description,r.direction,r.amount,r.debit,r.credit,label(r.status||''),r.branch_name,r.actor_name,r.counterparty])]);};
+  const printRows=async()=>{const all=await loadAll(); if(!all) return; setAllRows(all); print('ledger');};
   const clear=()=>{setFrom('');setTo('');setType('');setStatus('');setBranch('');setStaff('');setQ('');};
   return <>
-    <PageHeader title="Financial ledger" subtitle="One searchable view of sales, payments, credit, expenses, refunds and courier/rider commissions" actions={<div className="flex gap-2"><Button variant="secondary" onClick={ledger.reload}><RefreshCw size={15}/>Refresh</Button><Button onClick={exportRows} disabled={!rows.length}><Download size={15}/>Export CSV</Button></div>}/>
+    <PageHeader title="Financial ledger" subtitle="One searchable view of sales, payments, credit, expenses, refunds and courier/rider commissions" actions={<div className="flex gap-2"><Button variant="secondary" onClick={ledger.reload}><RefreshCw size={15}/>Refresh</Button><Button onClick={()=>void exportRows()} disabled={!rows.length||working}><Download size={15}/>{working?'Preparing…':'Export CSV'}</Button><Button onClick={()=>void printRows()} disabled={!rows.length||working}><Printer size={15}/>Print</Button></div>}/>
+    {printing==='ledger'&&allRows&&<PrintPortal title="Financial ledger" subtitle={`${allRows.length.toLocaleString()} entries${from||to?` · ${from||'start'} to ${to||'today'}`:''}`} grid={gridOf(allRows)}/>}
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 mb-4">
       <Stat label="Sales revenue · this page" value={money(summary.sales)}/>
       <Stat label="Verified payments · this page" value={money(summary.received)}/>
@@ -82,7 +103,7 @@ export default function FinancialLedger() {
     {ledger.loading&&!ledger.data?<Card className="p-6"><Spinner label="Loading financial ledger…"/></Card>:ledger.error?<Card className="p-4"><ErrorBox message={errMsg(ledger.error)} onRetry={ledger.reload}/></Card>:!rows.length?<Card className="p-8 text-center text-sm text-muted">No financial entries match these filters.</Card>:
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 text-xs text-muted">
-          <span>Showing {rows.length?offset+1:0}–{offset+rows.length} of {total.toLocaleString()} entries · Export downloads this page</span>
+          <span>Showing {rows.length?offset+1:0}–{offset+rows.length} of {total.toLocaleString()} entries · Export and Print include every matching entry</span>
           <div className="flex gap-2"><Button size="sm" disabled={offset===0||ledger.loading} onClick={()=>setOffset(Math.max(0,offset-500))}>Previous</Button><Button size="sm" disabled={offset+rows.length>=total||ledger.loading} onClick={()=>setOffset(offset+500)}>Next</Button></div>
         </div>
         <Table head={['Date','Type / reference','Description','Staff / counterparty','Debit','Credit','Status']}>

@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { AlertTriangle, Ban, Check, Printer, Undo2, X } from 'lucide-react';
+import { AlertTriangle, Ban, Check, Download, Printer, Undo2, X } from 'lucide-react';
 import { ReceiptModal } from '../components/Receipt';
 import { supabase, errMsg } from '../lib/supabase';
 import { useAsync } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
-import { fmtDateTime, money } from '../lib/format';
+import { downloadCSV, fmtDateTime, money } from '../lib/format';
+import { PrintPortal, usePrintable, type Grid } from './reports/common';
 import { PAY_LABEL, type PayMethod } from '../lib/types';
 import { Badge, Button, Card, Drawer, Empty, ErrorBox, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Tabs, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
@@ -64,11 +65,15 @@ export default function Sales() {
     const t = q.trim().toLowerCase();
     return !t || s.receipt_no.toLowerCase().includes(t) || (s.receipt_ref ?? '').toLowerCase().includes(t) || (s.local_ref ?? '').toLowerCase().includes(t) || String(s.cashier).toLowerCase().includes(t);
   });
+  const { printing, print } = usePrintable();
+  const salesGrid: Grid = { head: ['Receipt', 'Time', 'Cashier', 'Total', 'Status'], kinds: ['text', 'text', 'text', 'money', 'text'],
+    rows: list.map((s: any) => [s.receipt_ref ? `${s.receipt_ref} (${s.receipt_no})` : s.receipt_no, fmtDateTime(s.sold_at), String(s.cashier ?? ''), Number(s.total), s.status === 'voided' ? 'Voided' : Number(s.refunded) > 0 ? (Number(s.refunded) >= Number(s.total) - 0.01 ? 'Fully refunded' : 'Part refunded') : s.needs_review ? 'Needs review' : 'Completed']) };
   const reviewCount = (sales.data ?? []).filter((s: any) => s.needs_review && s.status === 'completed').length;
 
   return (
     <>
-      <PageHeader title="Sales" subtitle="Receipts, payment verification and exceptions" />
+      <PageHeader title="Sales" subtitle="Receipts, payment verification and exceptions" actions={<div className="flex gap-2"><Button disabled={!list.length} onClick={() => downloadCSV('akaa-pharmacy-sales.csv', [salesGrid.head, ...salesGrid.rows])}><Download size={15} />Export CSV</Button><Button disabled={!list.length} onClick={() => print('sales')}><Printer size={15} />Print</Button></div>} />
+      {printing === 'sales' && <PrintPortal title="Sales" subtitle={`${list.length} sale(s) as listed`} grid={salesGrid} />}
       <Tabs value={tab} onChange={setTab} tabs={[{ id: 'all', label: 'All sales' }, { id: 'review', label: 'Needs review', count: reviewCount }, { id: 'payments', label: 'Payments to verify', count: pending.data?.length }]} />
       {tab !== 'payments' ? (
         <Card>

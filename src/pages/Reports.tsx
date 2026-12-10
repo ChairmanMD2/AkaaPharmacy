@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import { useWaitingSales } from '../lib/localSales';
 import { supabase, fetchAll } from '../lib/supabase';
 import { useAsync } from '../lib/hooks';
@@ -9,6 +9,7 @@ import { Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Spinner, Stat,
 import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { Tabs } from '../components/ui';
+import { PrintPortal, usePrintable, type Grid } from './reports/common';
 import { ExpiryReport, InventoryReport, LowStockReport, OutOfStockReport, SalesPerformance, StaffPerformance, StockHistory, StockPerformance, WorkShiftReport } from './reports/ReportTabs';
 
 function SummaryTab() {
@@ -49,12 +50,21 @@ function SummaryTab() {
   }, [from, to], { cacheKey: `reports.sales.${from}.${to}` });
 
   const d = r.data;
+  const { printing, print } = usePrintable();
+  const summaryGrid: Grid | null = d ? { head: ['Item', 'Count / qty', 'Amount'], kinds: ['text', 'num', 'money'], rows: [
+    ['Sales revenue', d.count, d.revenue], ['Refunds', null, d.refunds], ['Net of refunds', null, d.revenue - d.refunds], ['Discounts given', null, d.discounts], ['Expenses', null, d.expenses], ['Net sales minus expenses', null, d.revenue - d.refunds - d.expenses],
+    ...(profit.data ? [['Cost of goods sold', null, profit.data.cost_of_goods], ['Gross profit', null, profit.data.gross_profit]] as (string | number | null)[][] : []),
+    ['— By day —', null, null], ...d.byDay.map(([k, v]) => [fmtDate(k), v.n, v.total] as (string | number | null)[]),
+    ['— Payment methods —', null, null], ...d.method.map(([k, v]) => [PAY_LABEL[k as PayMethod] ?? k, null, v] as (string | number | null)[]),
+    ['— Top products —', null, null], ...d.top.map((t) => [t.name, t.qty, t.value] as (string | number | null)[]),
+  ] } : null;
   const exportCSV = () => d && downloadCSV(`sales-report-${from}-to-${to}.csv`, [['Date', 'Sales', 'Total'], ...d.byDay.map(([k, v]) => [k, v.n, v.total]), [], ['Product', 'Qty sold', 'Value'], ...d.top.map((t) => [t.name, t.qty, t.value])]);
 
   return (
     <>
       {waitingN > 0 && <p className="mb-3 rounded-lg bg-warnsoft p-2.5 text-sm text-warn">{waitingN} sale(s) made on this device have not been uploaded yet, so they are not in these figures. They will be included automatically once they upload.</p>}
-      <PageHeader title="Summary and profit" subtitle="Sales, refunds, expenses and profit for a period" actions={<Button onClick={exportCSV} disabled={!d}><Download size={16} />Export CSV</Button>} />
+      <PageHeader title="Summary and profit" subtitle="Sales, refunds, expenses and profit for a period" actions={<div className="flex gap-2"><Button onClick={exportCSV} disabled={!d}><Download size={16} />Export CSV</Button><Button onClick={() => print('summary')} disabled={!d}><Printer size={16} />Print</Button></div>} />
+      {printing === 'summary' && summaryGrid && <PrintPortal title="Summary and profit" subtitle={`${fmtDate(from)} to ${fmtDate(to)}`} grid={summaryGrid} />}
       <Card className="mb-4 flex flex-wrap items-end gap-3 p-4">
         <Field label="From"><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field label="To"><Input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Field>
