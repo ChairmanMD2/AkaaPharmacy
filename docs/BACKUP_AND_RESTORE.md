@@ -82,9 +82,9 @@ Repository → **Settings → Secrets and variables → Actions → New reposito
 
 ### Step E — run it once and check
 Repository → **Actions → Daily encrypted backup → Run workflow**. When it turns green, open the run and download the
-artifact. It should contain one `akaa-backup-YYYY-MM-DD.tar.gpg` file. After that it runs by itself every day at about 02:17 UTC.
+artifact. It should contain one `akaa-backup-YYYY-MM-DD.tar.gpg` file. Then switch the schedule on: in `.github/workflows/daily-backup.yml` remove the `#` in front of the two `schedule` lines. It then runs by itself every day at about 02:17 UTC.
 GitHub emails you if a run fails, so a broken backup does not go unnoticed. Until the setup is finished, runs fail with a
-message that says what is missing.
+message that says what is missing (the daily schedule is switched off for now, so this only happens if you run it by hand).
 
 Artifacts are kept for 30 days. Download one occasionally to a second place as well.
 

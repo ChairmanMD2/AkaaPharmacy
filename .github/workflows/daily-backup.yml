@@ -1,13 +1,15 @@
 name: Daily encrypted backup
 
-# Takes an encrypted copy of the AkaaPharmacy database every day and keeps it for 30 days.
+# Takes an encrypted copy of the AkaaPharmacy database (every day once the schedule below is on) and keeps it for 30 days.
 # Setup steps are in docs/BACKUP_AND_RESTORE.md. It needs two repository secrets:
 #   SUPABASE_BACKUP_DB_URL  - read-only database connection (Session pooler address)
 #   BACKUP_PASSPHRASE       - long password that locks the backup file (16+ characters)
 
+# The daily schedule is switched off until the setup in docs/BACKUP_AND_RESTORE.md is finished.
+# To turn it back on, remove the "#" at the start of the next two lines.
 on:
-  schedule:
-    - cron: '17 2 * * *'
+  # schedule:
+  #   - cron: '17 2 * * *'
   workflow_dispatch:
 
 permissions:
