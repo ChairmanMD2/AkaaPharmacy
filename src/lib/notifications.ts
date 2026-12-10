@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
+import { refreshPush } from './push';
 
 export type AppNotification = {
   id: string; kind: string; severity: 'info' | 'success' | 'warning' | 'urgent';
@@ -77,6 +78,7 @@ export function useNotifications(userId: string | undefined, onAnnounce: (n: App
     if (!userId) { setItems([]); return; }
     try { announced.current = new Set(JSON.parse(localStorage.getItem(SEEN_KEY(userId)) || '[]')); } catch { announced.current = new Set(); }
     void load(userId, true);
+    void refreshPush();   // keep this device's alerts tied to whoever is signed in
     const ch = supabase.channel('notifications-' + userId)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'app_notifications', filter: 'user_id=eq.' + userId }, (payload) => {
         const n = payload.new as AppNotification;

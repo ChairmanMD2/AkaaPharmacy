@@ -26,3 +26,11 @@ Each important event produces one notification per person who needs it (new orde
 
 ## What still needs internet
 Reviewing, paying, verifying, delivery confirmation, chat and anything that needs the server's agreement. Selling at the till, browsing the catalogue, filling a cart and saving an order for later all work offline and sync when the connection returns.
+
+## Alerts when the app is closed (push)
+Each person switches this on from the bell in their app (customer shop, courier app and staff app). The database saves every
+notification as before, then a trigger asks the `push-send` edge function to deliver it to the person's phones through the phone's
+own notification service. If the app is open on screen it shows the alert itself, so the phone does not show it twice. Tapping an
+alert opens the right screen. Signing out stops that person's alerts reaching the device. Needs the installed web app or a browser
+that supports push; on iPhone the app must be added to the Home Screen first. The Android wrapper (Capacitor) does not use this path.
+The signing keys are created by the edge function on first use and kept only in the `push_config` table (server access only).

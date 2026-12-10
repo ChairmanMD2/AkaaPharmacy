@@ -1,3 +1,4 @@
+import { detachPush } from './push';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { friendly, isNetworkError, supabase } from './supabase';
@@ -135,6 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    await detachPush();   // stop this person's alerts reaching this device
     await supabase.auth.signOut();
     setOfflineMode(false);
     setProfile(null);
