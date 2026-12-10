@@ -1,0 +1,61 @@
+name: Daily encrypted backup
+
+# Takes an encrypted copy of the AkaaPharmacy database every day and keeps it for 30 days.
+# Setup steps are in docs/BACKUP_AND_RESTORE.md. It needs two repository secrets:
+#   SUPABASE_BACKUP_DB_URL  - read-only database connection (Session pooler address)
+#   BACKUP_PASSPHRASE       - long password that locks the backup file (16+ characters)
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: akaa-daily-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Back up the database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BACKUP_DB_URL: ${{ secrets.SUPABASE_BACKUP_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      REPO_PRIVATE: ${{ github.event.repository.private }}
+    steps:
+      - name: Check this is safe to run
+        run: |
+          if [ "$REPO_PRIVATE" != "true" ]; then
+            echo "::error::This repository is public. Backup files would be downloadable by anyone, so no backup was taken. Make the repository private (Settings > General > Danger Zone > Change visibility), then run this again."
+            exit 1
+          fi
+          if [ -z "$BACKUP_DB_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::The backup is not set up yet. Add the secrets SUPABASE_BACKUP_DB_URL and BACKUP_PASSPHRASE (see docs/BACKUP_AND_RESTORE.md)."
+            exit 1
+          fi
+      - name: Check out the backup script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/daily-backup.sh
+          sparse-checkout-cone-mode: false
+      - name: Install the PostgreSQL 17 tools
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          pg_dump --version
+      - name: Take the backup
+        run: bash scripts/daily-backup.sh backup-out
+      - name: Keep the encrypted file for 30 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: akaa-backup-${{ github.run_id }}
+          path: backup-out/*.tar.gpg
+          retention-days: 30
+          if-no-files-found: error

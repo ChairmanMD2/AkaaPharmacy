@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, Gauge, PauseCircle, PlayCircle, ShieldAlert, Server, LogOut } from 'lucide-react';
+import { Activity, Download, Gauge, PauseCircle, PlayCircle, ShieldAlert, Server, LogOut } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../lib/db';
 import { errMsg, supabase, callAdmin } from '../lib/supabase';
@@ -7,13 +7,14 @@ import { useAsync, useOnline } from '../lib/hooks';
 import { getSyncState } from '../lib/sync';
 import { refreshPause, usePaused } from '../lib/maintenance';
 import { fmtDateTime, num } from '../lib/format';
-import { Badge, Button, Card, ErrorBox, Field, PageHeader, Spinner, Stat, Tabs, Textarea } from '../components/ui';
+import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, Spinner, Stat, Tabs, Textarea } from '../components/ui';
+import { buildBackup, saveBlob, type BackupResult } from '../lib/backup';
 import { PasswordConfirm } from '../components/PasswordConfirm';
 import { useToast } from '../components/toast';
 import { ReportView, type Grid } from './reports/common';
 import { friendlyAction, friendlyTable } from '../lib/humanize';
 
-type Tab = 'health' | 'pause' | 'log';
+type Tab = 'health' | 'backup' | 'pause' | 'log';
 const mb = (b: number) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(1)} MB`);
 const rate = (ms: number) => (ms < 150 ? { t: 'Excellent', tone: 'ok' as const } : ms < 400 ? { t: 'Good', tone: 'ok' as const } : ms < 900 ? { t: 'Slow', tone: 'warn' as const } : { t: 'Very slow', tone: 'bad' as const });
 const ago = (iso: string) => { const d = Math.max(0, Date.now() - new Date(iso).getTime()); const days = Math.floor(d / 86400000), h = Math.floor((d % 86400000) / 3600000), m = Math.floor((d % 3600000) / 60000); return days ? `${days} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
@@ -23,9 +24,10 @@ export default function System() {
   const [tab, setTab] = useState<Tab>('health');
   return (
     <>
-      <PageHeader title="System" subtitle="Server health, connection speed, pausing the system and the activity log (administrator only)" />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'health', label: 'Health & speed' }, { id: 'pause', label: 'Pause the system' }, { id: 'log', label: 'Activity log' }]} />
+      <PageHeader title="System" subtitle="Server health, connection speed, backups, pausing the system and the activity log (administrator only)" />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: 'health', label: 'Health & speed' }, { id: 'backup', label: 'Backup' }, { id: 'pause', label: 'Pause the system' }, { id: 'log', label: 'Activity log' }]} />
       {tab === 'health' && <Health />}
+      {tab === 'backup' && <Backup />}
       {tab === 'pause' && <Pause />}
       {tab === 'log' && <ActivityLog />}
     </>
@@ -120,6 +122,74 @@ function Health() {
         {row('Other entries waiting to upload', num(queued))}
         {row('Last successful sync', sync.lastSync ? fmtDateTime(sync.lastSync) : 'not yet')}
         {row('App version', `${__APP_BUILD__.commit} · built ${fmtDateTime(__APP_BUILD__.at)}`)}
+      </Card>
+    </div>
+  );
+}
+
+function Backup() {
+  const toast = useToast();
+  const online = useOnline();
+  const last = useAsync(async () => {
+    const { data, error } = await supabase.rpc('admin_backup_last');
+    if (error) throw error;
+    return (data as string | null) ?? null;
+  }, [], { cacheKey: 'system.backup.last' });
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState('');
+  const [done, setDone] = useState<BackupResult | null>(null);
+  const lastAt = last.data ?? null;
+  const days = lastAt ? Math.floor((Date.now() - new Date(lastAt).getTime()) / 86400000) : null;
+  const stale = days === null || days >= 7;
+  const pwProblem = pw && pw.length < 8 ? 'Use at least 8 characters.' : pw && pw !== pw2 ? 'The two passwords do not match.' : '';
+
+  const run = async () => {
+    if (pwProblem) return toast(pwProblem, 'error');
+    setBusy(true); setDone(null); setStep('Starting…');
+    try {
+      const r = await buildBackup((p) => setStep(`Saving ${friendlyTable(p.table).toLowerCase()} (${p.index + 1} of ${p.total})…`), pw || undefined);
+      saveBlob(r.blob, r.filename);
+      await supabase.rpc('admin_backup_record', { p_tables: r.tables, p_rows: r.rows, p_encrypted: r.encrypted });
+      setDone(r); last.reload();
+      toast('Backup saved to this device. Keep it somewhere safe.');
+    } catch (e) { toast(e instanceof Error ? e.message : 'The backup could not be completed.', 'error'); }
+    setBusy(false); setStep('');
+  };
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="p-4">
+        <h2 className="mb-1 flex items-center gap-2 font-semibold"><Download size={16} />Download a full backup</h2>
+        <p className="mb-3 text-sm text-muted">Saves a copy of all your business records to this device: products and stock, sales, refunds, customers, credit, orders, deliveries, expenses, staff duties and the activity log.</p>
+        <p className={`mb-3 rounded-lg p-3 text-sm ${stale ? 'bg-warnsoft text-warn' : 'bg-oksoft text-ok'}`}>
+          {lastAt ? <>Last backup downloaded {fmtDateTime(lastAt)}{days !== null && days >= 1 ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ''}.{stale ? ' Time to take a new one.' : ''}</> : last.loading ? 'Checking when you last took a backup…' : 'No backup has been downloaded yet.'}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Password for the file (recommended)" hint="Anyone who gets an unprotected file can read your customers and sales."><Input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} disabled={busy} /></Field>
+          <Field label="Type it again"><Input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} disabled={busy || !pw} /></Field>
+        </div>
+        {pwProblem && <p className="mt-2 text-xs text-bad">{pwProblem}</p>}
+        {pw && !pwProblem && <p className="mt-2 text-xs text-warn">Write this password down somewhere safe. If you lose it, nobody — including us — can open this backup.</p>}
+        <Button className="mt-3" variant="primary" loading={busy} disabled={!online || !!pwProblem} onClick={run}><Download size={16} />{busy ? step || 'Working…' : 'Download backup now'}</Button>
+        {!online && <p className="mt-2 text-xs text-warn">You are offline. A backup needs a connection.</p>}
+        {done && (
+          <div className="mt-3 rounded-lg border border-line p-3 text-sm">
+            <p className="font-medium">Saved “{done.filename}”</p>
+            <p className="text-muted">{num(done.rows)} records from {num(done.tables)} lists{done.encrypted ? ' · password-protected' : ' · not password-protected'}.</p>
+            {done.changed.length > 0 && <p className="mt-1 text-xs text-warn">Some records changed while the backup was running ({done.changed.map((t) => friendlyTable(t).toLowerCase()).join(', ')}). That is normal on a busy day; take another one when it is quiet if you need an exact copy.</p>}
+          </div>
+        )}
+      </Card>
+      <Card className="p-4">
+        <h2 className="mb-1 font-semibold">Good to know</h2>
+        <ul className="list-disc space-y-2 pl-5 text-sm text-muted">
+          <li>Take a backup <b>at least once a week</b>, and before any big change such as loading your real stock list. Copy the file to a second place (another computer, a flash drive or a private cloud folder).</li>
+          <li>The file holds your business records. It does <b>not</b> hold sign-in passwords, photos or files people uploaded, or payment secret keys.</li>
+          <li>A backup file is for recovering your records or opening them in a spreadsheet tool. To rebuild a whole system, including who can sign in, the automatic daily backup described in <b>docs/BACKUP_AND_RESTORE.md</b> is also needed.</li>
+          <li>Downloading a backup is recorded in the activity log.</li>
+        </ul>
       </Card>
     </div>
   );

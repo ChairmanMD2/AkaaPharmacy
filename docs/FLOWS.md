@@ -34,3 +34,8 @@ own notification service. If the app is open on screen it shows the alert itself
 alert opens the right screen. Signing out stops that person's alerts reaching the device. Needs the installed web app or a browser
 that supports push; on iPhone the app must be added to the Home Screen first. The Android wrapper (Capacitor) does not use this path.
 The signing keys are created by the edge function on first use and kept only in the `push_config` table (server access only).
+
+## Backups
+- **System → Backup** (administrator): downloads every business table (read page by page through `admin_backup_tables` / `admin_backup_page`), optionally password-protected in the browser (AES-256-GCM). Each download is logged (`backup_downloaded`). Push keys and sign-in attempt counters are never exported.
+- **Daily encrypted backup**: `.github/workflows/daily-backup.yml` runs `scripts/daily-backup.sh` (pg_dump of `public` + the `auth` accounts, integrity check, gpg AES-256) and keeps the file 30 days. It refuses to run on a public repository.
+- Restore steps, setup and what is not covered: `docs/BACKUP_AND_RESTORE.md`; Backup-button files are turned into SQL with `scripts/backup-restore.mjs`.
