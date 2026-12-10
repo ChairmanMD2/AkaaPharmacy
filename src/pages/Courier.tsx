@@ -6,6 +6,7 @@ import { ChatPanel } from '../chat/ChatPanel';
 import { Capacitor } from '@capacitor/core';
 import { ExitPrompt } from '../components/ExitPrompt';
 import { installExitGuard, isInstalledApp, leaveApp } from '../lib/backstack';
+import { can } from '../lib/permissions';
 import { useAuth } from '../lib/auth';
 import { errMsg, supabase } from '../lib/supabase';
 import { useAsync, useOnline } from '../lib/hooks';
@@ -45,8 +46,14 @@ export default function Courier() {
   };
   useEffect(() => { const h = () => setTab(tabFromHash()); window.addEventListener('popstate', h); return () => window.removeEventListener('popstate', h); }, []);
   const [teamRoom, setTeamRoom] = useState<string | null>(null);
+  const [chatError, setChatError] = useState('');
+  const chatAllowed = can(profile?.role, 'chat', profile?.permission_keys);
   const alerts = useNotifications(profile?.id, (n) => toast(n.title + (n.body ? ' — ' + n.body : ''), n.severity === 'urgent' || n.severity === 'warning' ? 'error' : 'info'));
-  useEffect(() => { if (tab === 'chat' && !teamRoom && online) void supabase.rpc('chat_team_room').then(({ data }) => { if (data) setTeamRoom(data as string); }); }, [tab, teamRoom, online]);
+  useEffect(() => {
+    if (tab !== 'chat' || teamRoom || !online || !chatAllowed) return;
+    setChatError('');
+    void supabase.rpc('chat_team_room').then(({ data, error }) => { if (error) setChatError('Chat could not open. Please try again in a moment.'); else if (data) setTeamRoom(data as string); });
+  }, [tab, teamRoom, online, chatAllowed]);
 
   // Install as its own app ("AKAA PHARMACY Courier") rather than the full pharmacy app.
   useEffect(() => {
@@ -128,7 +135,7 @@ export default function Courier() {
       </header>
 
       <main className="flex-1 space-y-3 p-3 pb-24 sm:p-4 sm:pb-24">
-        {tab === 'chat' && <Card className="h-[calc(100vh-11rem)] min-h-[20rem] overflow-hidden">{teamRoom && profile ? <ChatPanel roomId={teamRoom} meId={profile.id} onError={(m) => toast(m, 'error')} /> : <p className="p-6 text-center text-sm text-muted">{online ? 'Opening chat…' : 'Chat needs a connection.'}</p>}</Card>}
+        {tab === 'chat' && <Card className="h-[calc(100vh-11rem)] min-h-[20rem] overflow-hidden">{teamRoom && profile ? <ChatPanel roomId={teamRoom} meId={profile.id} onError={(m) => toast(m, 'error')} /> : <p className="p-6 text-center text-sm text-muted">{!chatAllowed ? 'Chat has not been switched on for your account. Ask the administrator.' : chatError || (online ? 'Opening chat…' : 'Chat needs a connection.')}</p>}</Card>}
         {tab === 'earnings' && <Card className="p-3">
           <div className="mb-2 flex items-center justify-between"><b className="text-sm">Delivery performance & earnings</b><Badge tone="ok">{deliveredCount} successful</Badge></div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -194,8 +201,8 @@ export default function Courier() {
       </main>
 
       <nav aria-label="Courier navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 pb-[max(env(safe-area-inset-bottom),6px)] pt-1.5 backdrop-blur">
-        <div className="mx-auto grid max-w-3xl grid-cols-3 gap-1 px-2">
-          {([['jobs', 'Deliveries', Truck], ['earnings', 'Earnings', Wallet], ['chat', 'Chat', MessagesSquare]] as const).map(([k, l, Icon]) => (
+        <div className={`mx-auto grid max-w-3xl gap-1 px-2 ${chatAllowed ? 'grid-cols-3' : 'grid-cols-2'}`}>
+          {([['jobs', 'Deliveries', Truck], ['earnings', 'Earnings', Wallet], ['chat', 'Chat', MessagesSquare]] as const).filter(([k]) => k !== 'chat' || chatAllowed).map(([k, l, Icon]) => (
             <button key={k} onClick={() => goTab(k)} aria-current={tab === k ? 'page' : undefined} className={`flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold ${tab === k ? 'text-brand' : 'text-muted'}`}>
               <span className="relative"><Icon size={20} />{k === 'jobs' && active.length > 0 && <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-bad px-1 text-[9px] text-white">{active.length}</span>}</span>{l}
             </button>

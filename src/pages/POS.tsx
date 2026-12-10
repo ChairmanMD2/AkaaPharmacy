@@ -119,7 +119,8 @@ export default function POS() {
   const discProblem = discountProblem(T, pol);
   const canEditSvcPrice = canEditPrice;
   const hasLines = cart.length > 0 || svcs.length > 0;
-  const needRef = settings.require_receipt_ref !== false && settings.require_receipt_ref !== 'false';
+  // Every sale gets its receipt number automatically. A paper-book reference is only required if the administrator switches that on.
+  const needRef = settings.require_receipt_ref === true || settings.require_receipt_ref === 'true';
   // A single untouched cash line means exact cash for normal sales only. Credit mode permits zero or partial payment.
   const autoFill = !creditMode && pays.length === 1 && pays[0].method === 'cash' && pays[0].amount === '';
   const paid = autoFill ? total : pays.reduce((s, p) => s + (Number(p.amount) || 0), 0);
@@ -478,9 +479,10 @@ export default function POS() {
 
         <div className="space-y-3 border-t border-line p-4">
           {canBackdate && <Field label="Backdated transaction date & time" hint="Leave blank to use the current time. Historical dates are available only while online and are recorded in the audit trail."><Input type="datetime-local" value={backdateValue} onChange={(e) => setBackdateValue(e.target.value)} /></Field>}
-          {needRef && <label className="block text-sm"><span className="mb-1 block font-medium">Legacy receipt book reference</span>
-            <Input aria-label="Legacy receipt book reference" data-scan-ignore placeholder="Optional historical paper reference" value={receiptRef} maxLength={60} onChange={(e) => setReceiptRef(e.target.value)} />
-          </label>}
+          <label className="block text-sm"><span className="mb-1 block font-medium">{needRef ? 'Receipt book number' : 'Receipt book number (optional)'}</span>
+            <Input aria-label="Receipt book number" data-scan-ignore placeholder={needRef ? 'Number on the paper receipt' : 'Only if you also write a paper receipt'} value={receiptRef} maxLength={60} onChange={(e) => setReceiptRef(e.target.value)} />
+            {!needRef && <span className="mt-1 block text-[11px] text-muted">The system numbers every receipt for you.</span>}
+          </label>
           <div className="flex items-center gap-2">
             <Input className="flex-1" placeholder="Customer (optional)" value={customer} onChange={(e) => setCustomer(e.target.value)} />
             <Button size="sm" onClick={() => setSvcOpen(true)} title="Add a service charge to this invoice"><Wrench size={14} />Service</Button>

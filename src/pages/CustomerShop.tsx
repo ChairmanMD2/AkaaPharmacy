@@ -40,6 +40,7 @@ export default function CustomerShop() {
   const [installPrompt, setInstallPrompt] = useState<any>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const [exitAsk, setExitAsk] = useState(false);
+  const [hideStaffNote, setHideStaffNote] = useState(false);
   const guard = useRef<ReturnType<typeof installExitGuard> | null>(null);
 
   const notify = useCallback((m: string) => {
@@ -189,6 +190,7 @@ export default function CustomerShop() {
 
   const rate = async (o: Order, rating: number, comment: string) => {
     if (!online) return notify('Connect to the internet to send your rating.');
+    if (staff) return notify('Ratings are for customer accounts. You are using a staff account for testing.');
     const { error } = await supabase.rpc('customer_rate_delivery', { p_order: o.id, p_rating: rating, p_comment: comment || null });
     if (error) return notify(errMsg(error));
     notify('Thank you for your feedback.'); await refreshOrders();
@@ -244,7 +246,7 @@ export default function CustomerShop() {
       </header>
 
       <main className="mx-auto max-w-7xl px-3 pt-4 sm:px-5 sm:pt-6">
-        {staff && <div className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950"><b>Staff testing mode.</b> Orders placed here follow the normal pharmacy review and payment checks.</div>}
+        {staff && !hideStaffNote && <div className="mb-4 flex items-start justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950"><span><b>You are signed in with a staff account, so this is a test view of the shop.</b> Orders you place follow the normal pharmacy checks. Customers do not see this note. Ratings need a customer account.</span><button onClick={() => setHideStaffNote(true)} className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-blue-900 hover:bg-blue-100">Hide</button></div>}
         {!online && <div className="mb-4 flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><CloudOff size={18} className="mt-0.5 shrink-0" />You are offline. You can still browse, fill your cart and save an order. It is sent when you reconnect. Pharmacy approval, payments and rider tracking need a connection.</div>}
 
         {tab === 'shop' && <Catalog catalog={data.catalog} loading={data.catalogLoading} online={online} cart={cart.cart} savedIds={data.savedIds}

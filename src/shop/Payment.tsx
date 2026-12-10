@@ -31,7 +31,7 @@ export function Payment({ order: o, info, online, staff, busy, queued, onPay, on
         <ul className="mt-3 space-y-2 border-t border-slate-100 pt-3">
           {o.payment_history!.map((p, i) => (
             <li key={i} className="flex items-start justify-between gap-3 text-xs">
-              <div><p className="font-bold text-slate-700">{p.method === 'transfer' ? 'Bank transfer' : p.method === 'paystack' ? 'Card / bank (Paystack)' : p.method}</p><p className="mt-0.5 text-[10px] text-slate-400">{p.reference || 'No reference'} · {when(p.created_at)}</p></div>
+              <div><p className="font-bold text-slate-700">{p.method === 'transfer' || p.method === 'bank_transfer' ? 'Bank transfer' : p.method === 'paystack' ? 'Card / bank (Paystack)' : p.method === 'cash' ? 'Cash' : p.method === 'card' || p.method === 'pos_terminal' ? 'Card at the pharmacy' : 'Recorded by the pharmacy'}</p><p className="mt-0.5 text-[10px] text-slate-400">{p.reference ? 'Ref ' + p.reference + ' · ' : ''}{when(p.created_at)}</p></div>
               <div className="text-right"><p className="font-bold">{fmt(p.amount)}</p><p className={`mt-0.5 text-[10px] font-bold ${p.status === 'verified' ? 'text-emerald-700' : p.status === 'rejected' ? 'text-red-700' : 'text-amber-700'}`}>{paymentStatusText[p.status] || p.status}</p></div>
             </li>
           ))}
