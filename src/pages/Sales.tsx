@@ -24,12 +24,12 @@ export default function Sales() {
   const waiting = useWaitingSales();
 
   const sales = useAsync(async () => {
-    const { data, error } = await supabase.from('sales').select('*').order('sold_at', { ascending: false }).limit(300);
+    const { data, error } = await supabase.from('sales').select('*, sale_returns(refund_amount)').order('sold_at', { ascending: false }).limit(300);
     if (error) throw error;
     const ids = Array.from(new Set((data ?? []).map((s: any) => s.cashier_id)));
     const { data: ps } = ids.length ? await supabase.from('profiles').select('id,full_name').in('id', ids) : { data: [] as any[] };
     const names = new Map((ps ?? []).map((p: any) => [p.id, p.full_name]));
-    return (data ?? []).map((s: any) => ({ ...s, cashier: names.get(s.cashier_id) ?? '—' }));
+    return (data ?? []).map((s: any) => ({ ...s, cashier: names.get(s.cashier_id) ?? '—', refunded: (s.sale_returns ?? []).reduce((n: number, r: any) => n + Number(r.refund_amount || 0), 0) }));
   }, [], { cacheKey: 'sales.list' });
 
   const pending = useAsync(async () => {
@@ -79,7 +79,7 @@ export default function Sales() {
                 <tr key={s.id} className="cursor-pointer hover:bg-surface2" onClick={() => (s.waiting ? setLocalOpen(s.local) : setOpen(s))}>
                   <Td className="font-medium tnum">{s.receipt_ref ? <>{s.receipt_ref}<span className="block text-[11px] font-normal text-muted">{s.receipt_no}</span></> : s.receipt_no}{s.channel === 'online' && <span className="ml-1 text-xs text-muted">(order)</span>}</Td>
                   <Td className="text-muted">{fmtDateTime(s.sold_at)}</Td><Td>{s.cashier}</Td><Td className="tnum font-medium">{money(s.total)}</Td>
-                  <Td><div className="flex gap-1">{s.waiting ? <Badge tone="warn">Waiting to sync</Badge> : s.status === 'voided' ? <Badge tone="bad">Voided</Badge> : <Badge tone="ok">Completed</Badge>}{s.needs_review && s.status === 'completed' && <Badge tone="warn">Review</Badge>}</div></Td>
+                  <Td><div className="flex gap-1">{s.waiting ? <Badge tone="warn">Waiting to sync</Badge> : s.status === 'voided' ? <Badge tone="bad">Voided</Badge> : <Badge tone="ok">Completed</Badge>}{s.needs_review && s.status === 'completed' && <Badge tone="warn">Review</Badge>}{Number(s.refunded) > 0 && s.status === 'completed' && <Badge tone="info">{Number(s.refunded) >= Number(s.total) - 0.01 ? 'Fully refunded' : 'Part refunded'}</Badge>}</div></Td>
                   <Td className="text-right text-xs text-brand">{s.waiting ? 'Receipt' : 'Details'}</Td>
                 </tr>
               ))}
@@ -117,12 +117,19 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
   const [reprint, setReprint] = useState(false);
   const [returning, setReturning] = useState(false);
   const [reason, setReason] = useState('');
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewNote, setReviewNote] = useState('');
   const detail = useAsync(async () => {
     const { data, error } = await supabase.from('sales')
       .select('id, sale_items(id,quantity,unit_price,discount,line_total,batch_id,drug_id,drugs(name)), sale_services(id,description,quantity,unit_price,discount,line_total), payments(id,method,amount,status,reference,note), sale_returns(id,return_no,reason,refund_method,refund_amount,created_at,sale_return_items(sale_item_id,quantity,restocked))').eq('id', sale.id).single();
     if (error) throw error;
     return data as any;
   }, [sale.id], { cacheKey: `sales.detail.${sale.id}` });
+  const doReview = async () => {
+    const { error } = await supabase.rpc('resolve_sale_review', { p_sale: sale.id, p_note: reviewNote });
+    if (error) return toast(errMsg(error), 'error');
+    toast('Marked as reviewed. Your name and note are recorded.'); setReviewing(false); setReviewNote(''); onChanged(); onClose();
+  };
   const doVoid = async () => {
     const { error } = await supabase.rpc('void_sale', { p_sale: sale.id, p_reason: reason });
     if (error) return toast(errMsg(error), 'error');
@@ -131,6 +138,7 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
   return (
     <Drawer title={`Receipt ${sale.receipt_no}`} onClose={onClose}
       footer={<>
+        {sale.needs_review && sale.status === 'completed' && !sale.waiting && can(profile?.role, 'void', profile?.permission_keys) && <Button variant="primary" onClick={() => setReviewing(true)}><Check size={16} />Mark as reviewed</Button>}
         {detail.data && <Button onClick={() => setReprint(true)}><Printer size={16} />Reprint receipt</Button>}
         {sale.status === 'completed' && can(profile?.role, 'void', profile?.permission_keys) && detail.data && <Button onClick={() => setReturning(true)}><Undo2 size={16} />Return items</Button>}
         {sale.status === 'completed' && can(profile?.role, 'void', profile?.permission_keys) && <Button variant="danger" onClick={() => setVoiding(true)}><Ban size={16} />Void sale</Button>}
@@ -189,6 +197,13 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
         }} />
       )}
       {returning && detail.data && <ReturnModal sale={sale} items={detail.data.sale_items} returns={detail.data.sale_returns ?? []} onClose={() => setReturning(false)} onDone={() => { setReturning(false); detail.reload(); onChanged(); }} />}
+      {reviewing && (
+        <Modal title="Mark this sale as reviewed" onClose={() => setReviewing(false)} footer={<><Button onClick={() => setReviewing(false)}>Cancel</Button><Button variant="primary" disabled={reviewNote.trim().length < 3} onClick={doReview}>Mark as reviewed</Button></>}>
+          <p className="mb-2 text-sm text-muted">{sale.review_note || 'This sale was flagged.'}</p>
+          <p className="mb-2 text-sm text-muted">Check the sale, then write what you found (for example: "Checked, a different customer, receipt is correct"). The flag is cleared and your name and note are saved.</p>
+          <Textarea placeholder="What did you check? (required)" value={reviewNote} onChange={(e) => setReviewNote(e.target.value)} />
+        </Modal>
+      )}
       {voiding && (
         <Modal title="Void this sale?" onClose={() => setVoiding(false)} footer={<><Button onClick={() => setVoiding(false)}>Cancel</Button><Button variant="danger" disabled={!reason.trim()} onClick={doVoid}>Void and restore stock</Button></>}>
           <p className="mb-2 text-sm text-muted">Stock goes back to the batches it came from. This cannot be undone, and your name is recorded.</p>

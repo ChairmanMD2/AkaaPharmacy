@@ -27,8 +27,9 @@ export default function Dashboard() {
 
   const online = useAsync(async () => {
     const start = new Date(); start.setHours(0, 0, 0, 0);
-    const [sales, pendingPay, review, orders, wish] = await Promise.all([
+    const [sales, refundsToday, pendingPay, review, orders, wish] = await Promise.all([
       supabase.from('sales').select('id,total').eq('status', 'completed').gte('sold_at', start.toISOString()),
+      supabase.from('sale_returns').select('refund_amount').gte('created_at', start.toISOString()),
       count('payments', (q) => q.eq('status', 'pending_verification')),
       count('sales', (q) => q.eq('needs_review', true).eq('status', 'completed')),
       count('orders', (q) => q.not('status', 'in', '(delivered,cancelled,returned)')),
@@ -36,7 +37,9 @@ export default function Dashboard() {
     ]);
     if (sales.error) throw sales.error;
     const rows = sales.data ?? [];
-    return { ids: new Set(rows.map((r: any) => r.id as string)), todayTotal: rows.reduce((s: number, r: any) => s + Number(r.total), 0), todayCount: rows.length, pendingPay, review, orders, wish };
+    // money handed back to customers today comes off today's takings (the same way the Summary report and the cash-up treat it)
+    const refunded = refundsToday.error ? 0 : (refundsToday.data ?? []).reduce((s: number, r: any) => s + Number(r.refund_amount), 0);
+    return { ids: new Set(rows.map((r: any) => r.id as string)), todayTotal: rows.reduce((s: number, r: any) => s + Number(r.total), 0) - refunded, refunded, todayCount: rows.length, pendingPay, review, orders, wish };
   }, [], { cacheKey: 'dashboard.online' });
 
   const stock = useMemo(() => {
@@ -63,7 +66,7 @@ export default function Dashboard() {
     <>
       <PageHeader title={`Hello, ${profile?.full_name?.split(' ')[0] || 'there'}`} subtitle="Here is what needs attention today." />
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {seeSales && <Stat icon={TrendingUp} label="Today's sales" value={o || localToday.length ? money((o?.todayTotal ?? 0) + localToday.reduce((s, w) => s + w.total, 0)) : '—'} hint={o ? `${o.todayCount + localToday.length} sale(s)${localToday.length ? ` · ${localToday.length} not uploaded yet` : ''}` : localToday.length ? `${localToday.length} sale(s) on this device · server figures unavailable` : online.loading ? 'loading…' : 'needs connection'} />}
+        {seeSales && <Stat icon={TrendingUp} label="Today's sales" value={o || localToday.length ? money((o?.todayTotal ?? 0) + localToday.reduce((s, w) => s + w.total, 0)) : '—'} hint={o ? `${o.todayCount + localToday.length} sale(s)${o.refunded > 0 ? ` · ${money(o.refunded)} refunded` : ''}${localToday.length ? ` · ${localToday.length} not uploaded yet` : ''}` : localToday.length ? `${localToday.length} sale(s) on this device · server figures unavailable` : online.loading ? 'loading…' : 'needs connection'} />}
         <Stat icon={CloudUpload} label="Waiting to upload" value={num(waiting)} tone={waiting ? 'warn' : undefined} hint="sales on this device" />
         {has('verify_payment') && <Stat icon={BadgeCheck} label="Payments to verify" value={o ? num(o.pendingPay) : '—'} tone={o && o.pendingPay ? 'warn' : undefined} hint="transfers / POS / COD" />}
         {has('void') && <Stat icon={AlertTriangle} label="Sales needing review" value={o ? num(o.review) : '—'} tone={o && o.review ? 'bad' : undefined} />}

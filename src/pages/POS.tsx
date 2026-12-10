@@ -285,7 +285,6 @@ export default function POS() {
       const backdateRequested = !!backdateValue;
       let payments: PendingSale['payments'] = pays.filter((p) => Number(p.amount) > 0).map((p) => ({ method: p.method, amount: Number(p.amount), reference: p.reference.trim() || undefined }));
       if (autoFill) payments = [{ method: 'cash', amount: total }];
-      if (receiptRef.trim() && (await db.pending_sales.toArray()).some((x) => x.receipt_ref?.toLowerCase() === receiptRef.trim().toLowerCase())) throw new Error('That receipt number has already been used on this device. Check the number and try again.');
       if (creditMode) {
         if(!online){
           const pendingForAccount=(await db.pending_sales.toArray()).filter(x=>x.credit_sale&&x.credit_account_id===creditCustomer!.account_id&&['pending','syncing','error'].includes(x.status));
