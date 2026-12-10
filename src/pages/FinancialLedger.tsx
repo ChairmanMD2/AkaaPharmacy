@@ -4,6 +4,7 @@ import { supabase, errMsg } from '../lib/supabase';
 import { useAsync, useDebounced } from '../lib/hooks';
 import { downloadCSV, fmtDateTime, money } from '../lib/format';
 import { fetchAllPages } from '../lib/fetchAll';
+import { directionLabel, methodLabel, shown, statusLabel } from '../lib/humanize';
 import { PrintPortal, usePrintable, type Grid } from './reports/common';
 import { useToast } from '../components/toast';
 import { Badge, Button, Card, ErrorBox, Field, Input, PageHeader, SearchInput, Select, Spinner, Stat, Table, Td } from '../components/ui';
@@ -22,6 +23,8 @@ const TYPES = [
 ];
 const STATUS = [['','All statuses'],['verified','Verified'],['recorded','Recorded'],['pending','Pending'],['earned','Earned / payable'],['paid','Paid'],['voided','Voided'],['deleted','Deleted']];
 const label = (v: string) => v.replaceAll('_',' ').replace(/\b\w/g, c => c.toUpperCase());
+/** Descriptions are written by the database ('Payment received: other'); put the payment method into plain words. */
+const plainDesc = (d: string) => (d||'').replace(/^(Payment received): (\w+)$/, (_m, a, m) => `${a} by ${methodLabel(m).toLowerCase()}`);
 
 export default function FinancialLedger() {
   const [from,setFrom]=useState(''); const [to,setTo]=useState('');
@@ -68,9 +71,9 @@ export default function FinancialLedger() {
     }catch(e:any){toast(errMsg(e),'error');return null;}finally{setWorking(false);}
   };
   const gridOf=(list:LedgerRow[]):Grid=>({head:['Date','Type','Reference','What happened','Money','Amount','Status','Branch','By'],kinds:['text','text','text','text','text','money','text','text','text'],
-    rows:list.map(r=>[fmtDateTime(r.occurred_at),label(r.entry_type),r.reference,r.description,r.direction==='in'?'In':r.direction==='out'?'Out':'',Number(r.amount),label(r.status||''),r.branch_name||'',r.actor_name||''])});
+    rows:list.map(r=>[fmtDateTime(r.occurred_at),label(r.entry_type),shown(r.reference),plainDesc(r.description),directionLabel(r.direction),Number(r.amount),statusLabel(r.status||''),r.branch_name||'',r.actor_name||''])});
   const exportRows=async()=>{const all=await loadAll(); if(!all) return; const g=gridOf(all);
-    downloadCSV('akaa-pharmacy-financial-ledger.csv',[g.head,...all.map(r=>[r.occurred_at,label(r.entry_type),r.reference,r.description,r.direction,r.amount,r.debit,r.credit,label(r.status||''),r.branch_name,r.actor_name,r.counterparty])]);};
+    downloadCSV('akaa-pharmacy-financial-ledger.csv',[g.head,...all.map(r=>[r.occurred_at,label(r.entry_type),shown(r.reference),plainDesc(r.description),directionLabel(r.direction),r.amount,r.debit,r.credit,statusLabel(r.status||''),r.branch_name,r.actor_name,shown(r.counterparty)])]);};
   const printRows=async()=>{const all=await loadAll(); if(!all) return; setAllRows(all); print('ledger');};
   const clear=()=>{setFrom('');setTo('');setType('');setStatus('');setBranch('');setStaff('');setQ('');};
   return <>
@@ -109,12 +112,12 @@ export default function FinancialLedger() {
         <Table head={['Date','Type / reference','Description','Staff / counterparty','Debit','Credit','Status']}>
           {rows.map(r=><tr key={r.event_id}>
             <Td className="whitespace-nowrap text-xs">{fmtDateTime(r.occurred_at)}</Td>
-            <Td><b className="text-sm">{label(r.entry_type)}</b><div className="text-xs text-muted">{r.reference||r.event_id}</div></Td>
-            <Td className="min-w-48 text-sm">{r.description}<div className="text-xs text-muted">{r.branch_name||'—'}{r.metadata?.payment_method? ' · '+String(r.metadata.payment_method):''}</div></Td>
-            <Td className="text-sm">{r.actor_name||'—'}<div className="text-xs text-muted">{r.counterparty||'—'}</div></Td>
+            <Td><b className="text-sm">{label(r.entry_type)}</b><div className="text-xs text-muted">{shown(r.reference)||'—'}</div></Td>
+            <Td className="min-w-48 text-sm">{plainDesc(r.description)}<div className="text-xs text-muted">{r.branch_name||'—'}{r.metadata?.payment_method? ' · '+methodLabel(String(r.metadata.payment_method)):''}</div></Td>
+            <Td className="text-sm">{r.actor_name||'—'}<div className="text-xs text-muted">{shown(r.counterparty)||'—'}</div></Td>
             <Td className="whitespace-nowrap text-sm tnum">{Number(r.debit)>0?money(r.debit):'—'}</Td>
             <Td className="whitespace-nowrap text-sm tnum">{Number(r.credit)>0?money(r.credit):'—'}</Td>
-            <Td><Badge tone={['paid','verified','recorded','delivered'].includes(r.status)?'ok':['pending','earned'].includes(r.status)?'warn':'neutral'}>{label(r.status)}</Badge></Td>
+            <Td><Badge tone={['paid','verified','recorded','delivered'].includes(r.status)?'ok':['pending','earned'].includes(r.status)?'warn':'neutral'}>{statusLabel(r.status)}</Badge></Td>
           </tr>)}
         </Table>
       </Card>}

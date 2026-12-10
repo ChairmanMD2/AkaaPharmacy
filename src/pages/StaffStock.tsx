@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Check, ClipboardList, PackageCheck, Printer, RotateCcw, Send, ShieldCheck, X } from 'lucide-react';
 import { db } from '../lib/db';
 import { useAuth } from '../lib/auth';
+import { statusLabel } from '../lib/humanize';
+import { ROLE_LABEL } from '../lib/types';
 import { can } from '../lib/permissions';
 import { supabase, errMsg } from '../lib/supabase';
 import { useOnline } from '../lib/hooks';
@@ -306,7 +308,7 @@ export default function StaffStock() {
               <Select value={selectedStaff} onChange={(event) => setSelectedStaff(event.target.value)} disabled={!profile.branch_id}>
                 <option value="">Choose staff member</option>
                 {people.filter((person) => person.branch_id === profile.branch_id).map((person) => (
-                  <option key={person.id} value={person.id}>{person.full_name} · {person.role.replaceAll('_', ' ')}</option>
+                  <option key={person.id} value={person.id}>{person.full_name} · {ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role.replaceAll('_', ' ')}</option>
                 ))}
               </Select>
             </Field>
@@ -341,7 +343,7 @@ export default function StaffStock() {
             <Table head={['Staff member','Product / batch','Expiry','Held','Return pending','Sellable','']}>
               {balances.map((row) => (
                 <tr key={row.staff_id + row.batch_id}>
-                  <Td><b>{row.full_name}</b><div className="text-xs text-muted">{row.role.replaceAll('_', ' ')}</div></Td>
+                  <Td><b>{row.full_name}</b><div className="text-xs text-muted">{ROLE_LABEL[row.role as keyof typeof ROLE_LABEL] ?? row.role.replaceAll('_', ' ')}</div></Td>
                   <Td>{drugById.get(row.drug_id)?.name ?? 'Product'}<div className="text-xs text-muted">{row.batch_number}</div></Td>
                   <Td>{fmtDate(row.expiry_date)}</Td><Td className="tnum">{num(row.quantity_held)}</Td>
                   <Td className="tnum">{num(row.pending_return)}</Td><Td className="tnum font-semibold">{num(row.sellable_quantity)}</Td>
@@ -397,8 +399,8 @@ export default function StaffStock() {
               return (
                 <div key={issue.id} className="rounded-xl border border-line p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div><p className="font-medium">Voucher {issue.id.slice(0, 8).toUpperCase()}</p><p className="text-xs text-muted">{recipient?.full_name ?? (mine ? profile.full_name : 'Staff member')} · {fmtDateTime(issue.created_at)}</p></div>
-                    <Badge tone={statusTone(issue.status)}>{issue.status.replaceAll('_', ' ')}</Badge>
+                    <div><p className="font-medium">Stock voucher · {fmtDateTime(issue.created_at)}</p><p className="text-xs text-muted">{recipient?.full_name ?? (mine ? profile.full_name : 'Staff member')} · {fmtDateTime(issue.created_at)}</p></div>
+                    <Badge tone={statusTone(issue.status)}>{statusLabel(issue.status)}</Badge>
                   </div>
                   <ul className="mt-2 space-y-1 text-sm">{lines.map((item) => <li key={item.id}>{issueItemText(item)}</li>)}</ul>
                   {issue.note && <p className="mt-2 text-xs text-muted">Note: {issue.note}</p>}
@@ -431,8 +433,8 @@ export default function StaffStock() {
               return (
                 <div key={row.id} className="rounded-xl border border-line p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div><p className="font-medium">Return {row.id.slice(0, 8).toUpperCase()}</p><p className="text-xs text-muted">{recipient?.full_name ?? (mine ? profile.full_name : 'Staff member')} · {fmtDateTime(row.created_at)}</p></div>
-                    <Badge tone={statusTone(row.status)}>{row.status}</Badge>
+                    <div><p className="font-medium">Stock return · {fmtDateTime(row.created_at)}</p><p className="text-xs text-muted">{recipient?.full_name ?? (mine ? profile.full_name : 'Staff member')} · {fmtDateTime(row.created_at)}</p></div>
+                    <Badge tone={statusTone(row.status)}>{statusLabel(row.status)}</Badge>
                   </div>
                   <ul className="mt-2 space-y-1 text-sm">{lines.map((item) => <li key={item.id}>{returnItemText(item)}</li>)}</ul>
                   {row.note && <p className="mt-2 text-xs text-muted">Note: {row.note}</p>}

@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { downloadCSV, fmtDateTime, money } from '../lib/format';
 import { PrintPortal, usePrintable, type Grid } from './reports/common';
+import { methodLabel, statusLabel } from '../lib/humanize';
 import { PAY_LABEL, type PayMethod } from '../lib/types';
 import { Badge, Button, Card, Drawer, Empty, ErrorBox, Field, Input, Modal, PageHeader, SearchInput, Select, Spinner, Table, Tabs, Td, Textarea } from '../components/ui';
 import { useToast } from '../components/toast';
@@ -152,7 +153,6 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
         <div><dt className="text-xs text-muted">Time</dt><dd>{fmtDateTime(sale.sold_at)}</dd></div>
         <div><dt className="text-xs text-muted">Cashier</dt><dd>{sale.cashier}</dd></div>
         <div><dt className="text-xs text-muted">Total</dt><dd className="font-semibold tnum">{money(sale.total)}</dd></div>
-        <div><dt className="text-xs text-muted">Device ref</dt><dd>{sale.local_ref ?? '—'}</dd></div>
       </dl>
       {sale.needs_review && <div className="mb-4 flex gap-2 rounded-lg bg-warnsoft p-3 text-sm text-warn"><AlertTriangle size={16} className="mt-0.5 shrink-0" /><span>{sale.review_note || 'Flagged for review.'}</span></div>}
       {sale.status === 'voided' && <div className="mb-4 rounded-lg bg-badsoft p-3 text-sm text-bad">Voided: {sale.void_reason}</div>}
@@ -172,7 +172,7 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
           <ul className="divide-y divide-line rounded-lg border border-line">
             {detail.data.payments.map((p: any) => (
               <li key={p.id} className="flex items-center justify-between px-3 py-2 text-sm"><span>{PAY_LABEL[p.method as PayMethod]}{p.reference ? ` · ${p.reference}` : ''}</span>
-                <span className="flex items-center gap-2"><Badge tone={p.status === 'verified' ? 'ok' : p.status === 'rejected' ? 'bad' : 'warn'}>{p.status === 'pending_verification' ? 'to verify' : p.status}</Badge><span className="tnum">{money(p.amount)}</span></span></li>
+                <span className="flex items-center gap-2"><Badge tone={p.status === 'verified' ? 'ok' : p.status === 'rejected' ? 'bad' : 'warn'}>{p.status === 'pending_verification' ? 'to verify' : statusLabel(p.status)}</Badge><span className="tnum">{money(p.amount)}</span></span></li>
             ))}
           </ul>
           {detail.data.sale_returns?.length > 0 && (
@@ -182,7 +182,7 @@ function SaleDrawer({ sale, onClose, onChanged }: { sale: any; onClose: () => vo
                 {detail.data.sale_returns.map((r: any) => (
                   <li key={r.id} className="px-3 py-2 text-sm">
                     <div className="flex items-center justify-between"><span className="font-medium">{r.return_no} <span className="font-normal text-muted">· {fmtDateTime(r.created_at)}</span></span><span className="tnum font-semibold">-{money(r.refund_amount)}</span></div>
-                    <p className="text-xs text-muted">{r.sale_return_items.reduce((s: number, x: any) => s + x.quantity, 0)} item(s) · refunded by {r.refund_method.replace('_', ' ')} · {r.reason}{r.sale_return_items.some((x: any) => !x.restocked) ? ' · some items not restocked' : ''}</p>
+                    <p className="text-xs text-muted">{r.sale_return_items.reduce((s: number, x: any) => s + x.quantity, 0)} item(s) · refunded by {methodLabel(r.refund_method).toLowerCase()} · {r.reason}{r.sale_return_items.some((x: any) => !x.restocked) ? ' · some items not restocked' : ''}</p>
                   </li>
                 ))}
               </ul>

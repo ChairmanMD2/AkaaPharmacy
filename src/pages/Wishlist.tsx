@@ -1,3 +1,4 @@
+import { statusLabel } from '../lib/humanize';
 import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Download, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -84,7 +85,7 @@ export default function Wishlist() {
                     <Td className="tnum">{i.quantity}</Td>
                     <Td><div>{i.customer_name || '—'}</div><div className="text-xs text-muted">{i.customer_phone}</div></Td>
                     <Td className="text-muted">{REASON[i.reason]}</Td>
-                    <Td><Badge tone={STATUS[i.status]}>{i.status}</Badge></Td>
+                    <Td><Badge tone={STATUS[i.status]}>{statusLabel(i.status)}</Badge></Td>
                     <Td><div className="flex justify-end gap-1">
                       {(manager || mine) && <Button size="sm" onClick={() => setEdit(i)}><Pencil size={14} /></Button>}
                       {canDelete && <Button size="sm" onClick={() => setDel(i)}><Trash2 size={14} /></Button>}

@@ -1,3 +1,4 @@
+import { methodLabel } from '../lib/humanize';
 import { useState } from 'react';
 import { CheckCircle2, LogOut, Mail, MapPin, Phone, RefreshCw, Save, Trash2 } from 'lucide-react';
 import type { CustomerAddress, CustomerRefund } from './types';
@@ -53,7 +54,7 @@ export function Account(p: Props) {
               <li key={r.id} className="rounded-xl border border-slate-100 p-3">
                 <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold text-slate-700">Order {r.order_no}</p><p className="mt-0.5 text-lg font-black text-emerald-800">{fmt(r.amount)}</p></div>
                   <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${r.status === 'paid' ? 'bg-emerald-100 text-emerald-800' : r.status === 'failed' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-900'}`}>{refundLabel(r.status)}</span></div>
-                <p className="mt-1 text-[11px] text-slate-500">{r.payout_method === 'bank_transfer' ? 'Bank transfer' : r.payout_method || 'Payout method to be confirmed'}{r.payout_reference ? ` · ${r.payout_reference}` : ''}</p>
+                <p className="mt-1 text-[11px] text-slate-500">{r.payout_method ? methodLabel(r.payout_method) : 'Payout method to be confirmed'}{r.payout_reference ? ` · ${r.payout_reference}` : ''}</p>
                 <p className="mt-1 text-[10px] text-slate-400">Opened {when(r.created_at)}{r.paid_at ? ` · Paid ${when(r.paid_at)}` : ''}</p>
                 {r.payout_note && <p className="mt-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{r.payout_note}</p>}
               </li>))}</ul></>

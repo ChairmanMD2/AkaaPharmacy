@@ -1,3 +1,4 @@
+import { movementLabel } from '../../lib/humanize';
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -254,7 +255,6 @@ export function StockPerformance() {
   );
 }
 
-const MOVE_LABEL: Record<string, string> = { opening: 'Opening stock', receipt: 'Received', import: 'Imported', sale: 'Sold', sale_void: 'Sale voided', issue: 'Issued (order)', adjustment: 'Adjustment', expired_writeoff: 'Expired write-off', return: 'Customer return' };
 export function StockHistory() {
   const drugs = useLiveQuery(() => db.drugs.orderBy('name').toArray(), [], []);
   const [[f0, t0]] = useState(() => defaultRange('month'));
@@ -268,7 +268,7 @@ export function StockHistory() {
   }, [from, to, drug], { cacheKey: `rep.stockhist.${from}.${to}.${drug}` });
   const grid: Grid | null = useMemo(() => r.data ? ({
     head: ['When', 'Product', 'Batch', 'What happened', 'Quantity', 'By', 'Note'], kinds: ['text', 'text', 'text', 'text', 'num', 'text', 'text'],
-    rows: r.data.map((x) => [fmtDateTime(x.moved_at), x.product, x.batch_number ?? '', MOVE_LABEL[x.movement_type] ?? x.movement_type, Number(x.quantity), x.by_user, x.note ?? '']),
+    rows: r.data.map((x) => [fmtDateTime(x.moved_at), x.product, x.batch_number ?? '', movementLabel(x.movement_type), Number(x.quantity), x.by_user, x.note ?? '']),
   }) : null, [r.data]);
   return (
     <>

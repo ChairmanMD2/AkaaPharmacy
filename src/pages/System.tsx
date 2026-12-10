@@ -11,6 +11,7 @@ import { Badge, Button, Card, ErrorBox, Field, PageHeader, Spinner, Stat, Tabs, 
 import { PasswordConfirm } from '../components/PasswordConfirm';
 import { useToast } from '../components/toast';
 import { ReportView, type Grid } from './reports/common';
+import { friendlyAction, friendlyTable } from '../lib/humanize';
 
 type Tab = 'health' | 'pause' | 'log';
 const mb = (b: number) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${(b / 1048576).toFixed(1)} MB`);
@@ -75,7 +76,7 @@ function Health() {
             <>
               {row('Reaching the server', p && <>{Math.round(p.avg)} ms <Badge tone={rate(p.avg).tone}>{rate(p.avg).t}</Badge></>)}
               {row('  fastest / slowest', p && `${Math.round(p.min)} / ${Math.round(p.max)} ms`)}
-              {row('Database answer time', d && <>{Math.round(d.avg)} ms <Badge tone={rate(d.avg).tone}>{rate(d.avg).t}</Badge></>)}
+              {row('Server response time', d && <>{Math.round(d.avg)} ms <Badge tone={rate(d.avg).tone}>{rate(d.avg).t}</Badge></>)}
               {row('Sign-in service', speed.gateOk ? <>{Math.round(speed.gate ?? 0)} ms <Badge tone="ok">Working</Badge></> : <Badge tone="bad">Not answering</Badge>)}
               {conn && row('This device’s network', `${conn.effectiveType ?? '?'}${conn.downlink ? ` · about ${conn.downlink} Mbit/s` : ''}${conn.rtt ? ` · ${conn.rtt} ms` : ''}`)}
               <p className="mt-2 text-xs text-muted">Measured from this device to the server, so it also reflects the internet connection at this location.</p>
@@ -173,12 +174,6 @@ function Pause() {
   );
 }
 
-const ACTION: Record<string, string> = {
-  INSERT: 'Added', UPDATE: 'Changed', DELETE: 'Removed', suspend_user: 'Suspended an account', reactivate_user: 'Reactivated an account', delete_user: 'Deleted an account', archive_user: 'Closed an account (kept records)',
-  pause_system: 'Paused the system', resume_system: 'Resumed the system', sign_out_everyone: 'Signed everyone out',
-};
-const TABLE: Record<string, string> = { profiles: 'Accounts', sales: 'Sales', drugs: 'Products', drug_batches: 'Stock batches', orders: 'Orders', delivery_jobs: 'Deliveries', payments: 'Payments', expenses: 'Expenses', app_settings: 'Settings', shifts: 'Cash-up shifts', stock_receipts: 'Stock receipts', suppliers: 'Suppliers', wishlist_items: 'Wish list', auth: 'Sign-ins' };
-
 function ActivityLog() {
   const [q, setQ] = useState('');
   const [table, setTable] = useState('');
@@ -194,15 +189,15 @@ function ActivityLog() {
   const grid: Grid | null = useMemo(() => {
     if (!log.data) return null;
     const t = q.trim().toLowerCase();
-    const rows = log.data.filter((r: any) => (!table || r.table_name === table) && (!t || `${r.who} ${ACTION[r.action] ?? r.action} ${TABLE[r.table_name] ?? r.table_name}`.toLowerCase().includes(t)))
-      .map((r: any) => [fmtDateTime(r.created_at), r.who, ACTION[r.action] ?? r.action, TABLE[r.table_name] ?? r.table_name, String(r.record_id ?? '').slice(0, 8)]);
-    return { head: ['When', 'Who', 'What happened', 'Where', 'Record'], kinds: ['text', 'text', 'text', 'text', 'text'], rows };
+    const rows = log.data.filter((r: any) => (!table || r.table_name === table) && (!t || `${r.who} ${friendlyAction(r.action)} ${friendlyTable(r.table_name)}`.toLowerCase().includes(t)))
+      .map((r: any) => [fmtDateTime(r.created_at), r.who, friendlyAction(r.action), friendlyTable(r.table_name), ''].slice(0, 4));
+    return { head: ['When', 'Who', 'What happened', 'Where'], kinds: ['text', 'text', 'text', 'text'], rows };
   }, [log.data, q, table]);
   return (
     <>
       <Card className="mb-4 flex flex-wrap items-end gap-3 p-4">
         <Field label="Search"><input className="h-10 w-64 rounded-lg border border-line bg-surface px-3 text-sm" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or action…" /></Field>
-        <Field label="Where"><select className="h-10 rounded-lg border border-line bg-surface px-3 text-sm" value={table} onChange={(e) => setTable(e.target.value)}><option value="">Everything</option>{tables.map((t) => <option key={t} value={t}>{TABLE[t] ?? t}</option>)}</select></Field>
+        <Field label="Where"><select className="h-10 rounded-lg border border-line bg-surface px-3 text-sm" value={table} onChange={(e) => setTable(e.target.value)}><option value="">Everything</option>{tables.map((t) => <option key={t} value={t}>{friendlyTable(t)}</option>)}</select></Field>
         <p className="text-xs text-muted">The latest 500 actions. Every change to sales, stock, accounts and settings is recorded with who did it and when; the record cannot be edited.</p>
       </Card>
       <ReportView title="Activity log" filename="activity-log" grid={grid} loading={log.loading} error={log.error} />

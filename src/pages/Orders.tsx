@@ -1,3 +1,4 @@
+import { statusLabel } from '../lib/humanize';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -282,7 +283,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
               <span className="tnum">{money(p.amount)}</span>
               {p.status === 'pending_verification' && canVerifyPayments
                 ? <><Button size="sm" variant="primary" onClick={() => act(() => rpc('verify_payment', { p_payment: p.id, p_accept: true }), 'Payment verified.')}>Verify</Button><Button size="sm" onClick={() => act(() => rpc('verify_payment', { p_payment: p.id, p_accept: false }), 'Payment rejected.')}>Reject</Button></>
-                : <Badge tone={p.status === 'verified' ? 'ok' : p.status === 'rejected' ? 'bad' : 'warn'}>{p.status === 'pending_verification' ? 'to verify' : p.status}</Badge>}
+                : <Badge tone={p.status === 'verified' ? 'ok' : p.status === 'rejected' ? 'bad' : 'warn'}>{p.status === 'pending_verification' ? 'to verify' : statusLabel(p.status)}</Badge>}
             </span>
           </li>
         ))}
@@ -295,7 +296,7 @@ function OrderDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
           </h3>
           <ul className="mb-4 divide-y divide-line rounded-lg border border-line">
             {!o.prescriptions.length && <li className="px-3 py-2 text-sm text-warn">A prescription is required before the pharmacist can approve.</li>}
-            {o.prescriptions.map((r: any) => <li key={r.id} className="flex items-center justify-between px-3 py-2 text-sm"><span>{fmtDateTime(r.created_at)}</span><span className="flex items-center gap-2">{r.file_path && <Button size="sm" onClick={() => viewRx(r.file_path)}>View</Button>}<Badge tone={r.status === 'verified' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}>{r.status}</Badge></span></li>)}
+            {o.prescriptions.map((r: any) => <li key={r.id} className="flex items-center justify-between px-3 py-2 text-sm"><span>{fmtDateTime(r.created_at)}</span><span className="flex items-center gap-2">{r.file_path && <Button size="sm" onClick={() => viewRx(r.file_path)}>View</Button>}<Badge tone={r.status === 'verified' ? 'ok' : r.status === 'rejected' ? 'bad' : 'warn'}>{statusLabel(r.status)}</Badge></span></li>)}
           </ul>
         </>
       )}

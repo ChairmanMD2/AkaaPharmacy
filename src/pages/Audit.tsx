@@ -3,55 +3,12 @@ import { Download, Printer, RefreshCw, Search, ShieldCheck } from 'lucide-react'
 import { useAsync, useDebounced } from '../lib/hooks';
 import { supabase, errMsg } from '../lib/supabase';
 import { fmtDateTime } from '../lib/format';
-import { summariseAudit } from '../lib/humanize';
+import { friendlyAction, friendlyTable, summariseAudit } from '../lib/humanize';
 import { Badge, Button, Card, ErrorBox, Field, PageHeader, SearchInput, Select, Spinner } from '../components/ui';
 import { PrintPortal, ReportView, usePrintable, type Grid } from './reports/common';
 import { fetchAllPages } from '../lib/fetchAll';
 import { useToast } from '../components/toast';
 import { downloadCSV } from '../lib/format';
-
-const ACTION: Record<string, string> = {
-  INSERT: 'Created',
-  UPDATE: 'Updated',
-  DELETE: 'Deleted',
-  assign_staff_permissions: 'Assigned staff duties',
-  create_staff_job_role: 'Created staff job title',
-  update_staff_job_role: 'Updated staff job title',
-  delete_staff_job_role: 'Deleted staff job title',
-  suspend_user: 'Suspended account',
-  reactivate_user: 'Reactivated account',
-  delete_user: 'Deleted account',
-  archive_user: 'Closed account (records retained)',
-  pause_system: 'Paused system',
-  resume_system: 'Resumed system',
-  order_status: 'Order status changed',
-  set_wholesale_prices: 'Changed wholesale pricing',
-  backdate_sale: 'Recorded a backdated sale',
-};
-
-const TABLE: Record<string, string> = {
-  profiles: 'Staff accounts',
-  staff_permission_assignments: 'Staff duties',
-  staff_permission_profiles: 'Duty profiles',
-  staff_job_roles: 'Staff job titles',
-  staff_job_role_permissions: 'Job-title duties',
-  paystack_transactions: 'Paystack transactions',
-  sales: 'Sales',
-  drugs: 'Products',
-  drug_batches: 'Stock batches',
-  orders: 'Orders',
-  order_events: 'Order events',
-  delivery_jobs: 'Deliveries',
-  stock_receipts: 'Stock receipts',
-  stock_receipt_items: 'Received stock lines',
-  payments: 'Payments',
-  expenses: 'Expenses',
-  app_settings: 'Settings',
-  shifts: 'Cash-up shifts',
-  suppliers: 'Suppliers',
-  wishlist_items: 'Wish list',
-  auth: 'Sign-ins',
-};
 
 function localStart(value: string): string | null {
   return value ? new Date(value + 'T00:00:00').toISOString() : null;
@@ -104,8 +61,8 @@ export default function Audit() {
   const rowOf = (r: any) => [
     fmtDateTime(r.created_at),
     r.actor_name || r.actor_email || '—',
-    ACTION[r.action] ?? r.action,
-    TABLE[r.table_name] ?? r.table_name,
+    friendlyAction(r.action),
+    friendlyTable(r.table_name),
     summariseAudit(r.table_name, r.action, r.old_data, r.new_data),
   ];
   const gridOf = (list: any[]): Grid => ({ head: ['When', 'Who', 'Action', 'Area', 'What happened'], kinds: ['text', 'text', 'text', 'text', 'text'], rows: list.map(rowOf) });
@@ -154,13 +111,13 @@ export default function Audit() {
           <Field label="Area / table">
             <Select value={table} onChange={(e) => setTable(e.target.value)}>
               <option value="">All areas</option>
-              {tables.map((v) => <option key={v} value={v}>{TABLE[v] ?? v}</option>)}
+              {tables.map((v) => <option key={v} value={v}>{friendlyTable(v)}</option>)}
             </Select>
           </Field>
           <Field label="Action">
             <Select value={action} onChange={(e) => setAction(e.target.value)}>
               <option value="">All actions</option>
-              {actions.map((v) => <option key={v} value={v}>{ACTION[v] ?? v}</option>)}
+              {actions.map((v) => <option key={v} value={v}>{friendlyAction(v)}</option>)}
             </Select>
           </Field>
           <Field label="Actor or assigned staff"><input className="h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="Actor, courier, rider, approver, name or ID" /></Field>

@@ -7,6 +7,7 @@ import { Capacitor } from '@capacitor/core';
 import { ExitPrompt } from '../components/ExitPrompt';
 import { installExitGuard, isInstalledApp, leaveApp } from '../lib/backstack';
 import { can } from '../lib/permissions';
+import { providerLabel, statusLabel } from '../lib/humanize';
 import { useAuth } from '../lib/auth';
 import { errMsg, supabase } from '../lib/supabase';
 import { useAsync, useOnline } from '../lib/hooks';
@@ -171,7 +172,7 @@ export default function Courier() {
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             {active.map((j) => (
               <Card key={j.id} className="flex h-full flex-col space-y-2 p-4">
-                <div className="flex items-start justify-between gap-2"><p className="text-lg font-semibold leading-tight">{j.recipient_name}</p><Badge tone={j.status === 'in_transit' ? 'info' : 'warn'}>{j.status.replace('_', ' ')}</Badge></div>
+                <div className="flex items-start justify-between gap-2"><p className="text-lg font-semibold leading-tight">{j.recipient_name}</p><Badge tone={j.status === 'in_transit' ? 'info' : 'warn'}>{statusLabel(j.status)}</Badge></div>
                 <p className="flex gap-2 text-sm"><MapPin size={16} className="mt-0.5 shrink-0 text-muted" />{j.address}{j.notes ? ` (${j.notes})` : ''}</p>
                 <p className="text-sm text-muted">{j.items_summary}</p>
                 {Number(j.cod_amount) > 0 && <p className="rounded-md bg-warnsoft px-2 py-1.5 text-sm text-warn">Collect cash: <b>{money(j.cod_amount)}</b></p>}
@@ -191,7 +192,7 @@ export default function Courier() {
             {done.length > 0 && (
               <section className="pt-2">
                 <h2 className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted">Recent</h2>
-                <ul className="space-y-2">{done.map((j) => <li key={j.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-medium">{j.recipient_name}</span><span className="text-xs text-muted">{j.delivered_at ? fmtDateTime(j.delivered_at) : j.failure_reason}{j.provider ? ' · '+j.provider : ''}</span><span className="block text-xs text-muted">{money(commissionRows.filter((c:any)=>c.delivery_job_id===j.id).reduce((n:number,c:any)=>n+Number(c.commission_amount||0),0))} commission</span></span><Badge tone={j.status === 'delivered' ? 'ok' : 'bad'}>{j.status}</Badge></li>)}</ul>
+                <ul className="space-y-2">{done.map((j) => <li key={j.id} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm"><span className="min-w-0"><span className="block truncate font-medium">{j.recipient_name}</span><span className="text-xs text-muted">{j.delivered_at ? fmtDateTime(j.delivered_at) : j.failure_reason}{j.provider ? ' · '+providerLabel(j.provider) : ''}</span><span className="block text-xs text-muted">{money(commissionRows.filter((c:any)=>c.delivery_job_id===j.id).reduce((n:number,c:any)=>n+Number(c.commission_amount||0),0))} commission</span></span><Badge tone={j.status === 'delivered' ? 'ok' : 'bad'}>{statusLabel(j.status)}</Badge></li>)}</ul>
               </section>
             )}
           </>
