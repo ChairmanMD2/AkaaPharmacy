@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Check, CreditCard, Download, FileText, Printer, RefreshCw, Search, ShieldCheck, Wallet, X } from 'lucide-react';
+import { AlertTriangle, Check, CreditCard, Download, FileText, Pencil, Printer, RefreshCw, Search, ShieldCheck, Users, Wallet, X } from 'lucide-react';
 import { supabase, errMsg, isNetworkError } from '../lib/supabase';
 import { db } from '../lib/db';
 import { useOnline } from '../lib/hooks';
@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import { can } from '../lib/permissions';
 import { useToast } from '../components/toast';
 import { fmtDateTime, money } from '../lib/format';
+import { Button, Input, Modal, Textarea } from '../components/ui';
 
 type CustomerHit = {
   customer_id:string; full_name:string; phone:string|null; email:string|null; address:string|null;
@@ -56,6 +57,14 @@ export default function CreditAccounts(){
   const [loadingAccount,setLoadingAccount]=useState(false);
   const [loadingDashboard,setLoadingDashboard]=useState(false);
   const [creditLimit,setCreditLimit]=useState('50000');
+  const [accounts,setAccounts]=useState<Balance[]>([]);
+  const [accountsLoading,setAccountsLoading]=useState(false);
+  const [accountsTick,setAccountsTick]=useState(0);
+  const [accFilter,setAccFilter]=useState('');
+  const [editingLimit,setEditingLimit]=useState(false);
+  const [limitValue,setLimitValue]=useState('');
+  const [limitActive,setLimitActive]=useState(true);
+  const [limitNote,setLimitNote]=useState('');
   const [newName,setNewName]=useState('');
   const [newPhone,setNewPhone]=useState('');
   const [newEmail,setNewEmail]=useState('');
@@ -171,6 +180,43 @@ export default function CreditAccounts(){
   },[profile?.id,online,toast]);
 
   useEffect(()=>{void loadDashboard();},[loadDashboard]);
+
+  // everyone enrolled for credit at this branch, so the list is there without searching or opening the till
+  useEffect(()=>{
+    if(!branchId)return;
+    let live=true;
+    const key='credit.accounts.'+branchId;
+    (async()=>{
+      if(!online){const c=await db.cache.get(key);if(live&&c)setAccounts(c.data as Balance[]);return;}
+      setAccountsLoading(true);
+      const {data,error}=await supabase.from('customer_credit_balances').select('*').eq('branch_id',branchId).order('full_name');
+      if(!live)return;
+      if(error){if(isNetworkError(error)){const c=await db.cache.get(key);if(c)setAccounts(c.data as Balance[]);}else toast(errMsg(error),'error');}
+      else{const rows=(data||[]) as Balance[];setAccounts(rows);await db.cache.put({key,data:rows,at:new Date().toISOString()});}
+      setAccountsLoading(false);
+    })();
+    return()=>{live=false;};
+  },[branchId,online,accountsTick,selected?.account_id,toast]);
+
+  const openLimitEditor=()=>{
+    if(!selected?.account_id)return;
+    setLimitValue(String(balance?.credit_limit??selected.credit_limit??''));
+    setLimitActive(balance?.is_active??selected.is_active??true);
+    setLimitNote('');setEditingLimit(true);
+  };
+  const saveLimit=async()=>{
+    if(!selected?.account_id)return;
+    if(!online)return toast('Reconnect to change a credit limit.','error');
+    const limit=Number(limitValue);
+    if(!Number.isFinite(limit)||limit<=0)return toast('Enter a credit limit above zero.','error');
+    setBusy(true);
+    const {error}=await supabase.rpc('update_credit_account',{p_account:selected.account_id,p_credit_limit:limit,p_is_active:limitActive,p_note:limitNote.trim()||null});
+    setBusy(false);
+    if(error)return toast(errMsg(error),'error');
+    toast('Credit account updated. Your name is recorded.','ok');
+    setEditingLimit(false);setAccountsTick(t=>t+1);
+    await loadAccount({...selected,credit_limit:limit,is_active:limitActive});
+  };
   useEffect(()=>{
     if(!online)return;
     let active=true;
@@ -314,7 +360,7 @@ export default function CreditAccounts(){
     const a=document.createElement('a');a.href=url;a.download='customer-credit-statement.csv';a.click();URL.revokeObjectURL(url);
   };
 
-  if(!canManage)return <div className="mx-auto max-w-xl rounded-2xl border border-line bg-surface p-6"><ShieldCheck className="mb-3 text-muted" size={28}/><h1 className="text-lg font-semibold">Restricted financial workspace</h1><p className="mt-2 text-sm text-muted">Customer credit accounts are available to administrators and pharmacists only.</p></div>;
+  if(!canManage)return <div className="mx-auto max-w-xl rounded-2xl border border-line bg-surface p-6"><ShieldCheck className="mb-3 text-muted" size={28}/><h1 className="text-lg font-semibold">Restricted financial workspace</h1><p className="mt-2 text-sm text-muted">You have not been given the customer credit duty. Ask the administrator to switch it on for you in Staff & duties.</p></div>;
 
   return <div className="mx-auto max-w-7xl space-y-5 pb-10">
     {!online&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">Offline mode: cached account balances, statements, repayments and branch reports are read-only snapshots. New repayments can be recorded locally and will be validated by the server when the connection returns. Verification, adjustments, account creation and reversals require a live connection.</div>}
@@ -337,6 +383,19 @@ export default function CreditAccounts(){
     </section>
     <div className="grid gap-4 xl:grid-cols-[minmax(280px,.85fr)_minmax(0,1.5fr)]">
       <section className="space-y-4">
+        <div className="rounded-xl border border-line bg-surface p-4">
+          <div className="flex items-center justify-between gap-2"><h2 className="flex items-center gap-2 font-semibold"><Users size={16}/>Customers on credit <span className="rounded-full bg-surface2 px-2 py-0.5 text-xs text-muted">{accounts.length}</span></h2>{accountsLoading&&<span className="text-xs text-muted">Loading…</span>}</div>
+          <p className="mt-1 text-xs text-muted">Everyone enrolled for credit at this branch. Tap a name to see their account or change their limit.</p>
+          {accounts.length>5&&<input value={accFilter} onChange={e=>setAccFilter(e.target.value)} placeholder="Filter this list" className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm"/>}
+          <ul className="mt-2 max-h-72 space-y-1 overflow-auto">
+            {accounts.filter(a=>!accFilter.trim()||(a.full_name+' '+(a.phone||'')).toLowerCase().includes(accFilter.trim().toLowerCase())).map(a=>
+              <li key={a.account_id}><button onClick={()=>void loadAccount({customer_id:a.customer_id,full_name:a.full_name,phone:a.phone,email:a.email,address:null,account_id:a.account_id,credit_limit:a.credit_limit,balance:a.balance,is_active:a.is_active})} className={'w-full rounded-lg border p-3 text-left '+(selected?.account_id===a.account_id?'border-brand bg-brand/5':'border-line hover:bg-surface2')}>
+                <span className="flex items-center justify-between gap-2"><b className="truncate text-sm">{a.full_name}</b><span className={'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold '+(a.is_active?'bg-oksoft text-ok':'bg-surface2 text-muted')}>{a.is_active?'Active':'Switched off'}</span></span>
+                <span className="mt-1 flex justify-between gap-2 text-xs text-muted"><span>{a.phone||'No phone'}</span><span>Limit {fmt(a.credit_limit)} · Owes {fmt(a.balance)}</span></span>
+              </button></li>)}
+            {!accountsLoading&&!accounts.length&&<li className="rounded-lg bg-surface2 p-3 text-xs text-muted">No customers are enrolled for credit at this branch yet. Create one below.</li>}
+          </ul>
+        </div>
         <div className="rounded-xl border border-line bg-surface p-4">
           <h2 className="font-semibold">Find a customer</h2><p className="mt-1 text-xs text-muted">Search by name, telephone or customer/account ID.</p>
           <div className="relative mt-3"><Search size={16} className="absolute left-3 top-3 text-muted"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name, phone or account ID" className="w-full rounded-lg border border-line bg-surface pl-9 pr-3 py-2.5 text-sm"/></div>
@@ -361,7 +420,7 @@ export default function CreditAccounts(){
         {!selected?<div className="flex min-h-72 flex-col items-center justify-center rounded-xl border border-dashed border-line bg-surface p-8 text-center"><CreditCard size={34} className="text-muted"/><h2 className="mt-3 font-semibold">Select a customer account</h2><p className="mt-1 max-w-md text-sm text-muted">Search for a customer or create one. Their branch-specific account, ledger and repayment history will appear here.</p></div>:
         <div className="space-y-4">
           <div className="rounded-xl border border-line bg-surface p-4">
-            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-wide text-muted">Customer account</p><h2 className="mt-1 text-xl font-bold">{selected.full_name}</h2><p className="mt-1 text-sm text-muted">{selected.phone||'No phone'}{selected.email?' · '+selected.email:''}</p><p className="mt-1 break-all text-[10px] text-muted">Customer ID: {selected.customer_id}{balance?' · Account ID: '+balance.account_id:''}</p></div><div className="rounded-lg bg-brand/5 px-4 py-3 text-right"><p className="text-[10px] uppercase tracking-wide text-muted">Outstanding balance</p><p className="mt-1 text-2xl font-bold tnum">{fmt(balance?.balance??selected.balance)}</p><p className="mt-1 text-[11px] text-muted">Credit limit {fmt(balance?.credit_limit??selected.credit_limit)}</p></div></div>
+            <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-xs uppercase tracking-wide text-muted">Customer account</p><h2 className="mt-1 text-xl font-bold">{selected.full_name}</h2><p className="mt-1 text-sm text-muted">{selected.phone||'No phone'}{selected.email?' · '+selected.email:''}</p><p className="mt-1 break-all text-[10px] text-muted">Customer ID: {selected.customer_id}{balance?' · Account ID: '+balance.account_id:''}</p></div><div className="rounded-lg bg-brand/5 px-4 py-3 text-right"><p className="text-[10px] uppercase tracking-wide text-muted">Outstanding balance</p><p className="mt-1 text-2xl font-bold tnum">{fmt(balance?.balance??selected.balance)}</p><p className="mt-1 text-[11px] text-muted">Credit limit {fmt(balance?.credit_limit??selected.credit_limit)}</p>{selected.account_id&&<button onClick={openLimitEditor} disabled={!online} className="mt-2 inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold hover:bg-surface2 disabled:opacity-50"><Pencil size={12}/>Edit credit limit</button>}</div></div>
             {loadingAccount?<p className="mt-4 text-sm text-muted">Loading account ledger…</p>:balance&&<div className="mt-4 grid grid-cols-2 gap-2"><div className="rounded-lg bg-surface2 p-3"><p className="text-[10px] text-muted">Available credit</p><b className="mt-1 block tnum">{fmt(balance.available_credit)}</b></div><div className="rounded-lg bg-surface2 p-3"><p className="text-[10px] text-muted">Account status</p><b className="mt-1 block">{balance.is_active?'Active':'Inactive'}</b></div></div>}
           </div>
           {balance&&<>
@@ -382,6 +441,12 @@ export default function CreditAccounts(){
       <div className="rounded-xl border border-line bg-surface p-4"><h2 className="font-semibold">Repayments awaiting verification <span className="ml-1 rounded-full bg-warnsoft px-2 py-0.5 text-xs text-warn">{pending.length}</span></h2>{pending.length?<div className="mt-2 divide-y divide-line">{pending.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="font-semibold">{fmt(r.amount)}</p><p className="text-xs text-muted">{r.method} · {r.reference||'No reference'} · {fmtDateTime(r.created_at)}</p></div><div className="flex gap-2"><button onClick={()=>void verifyRepayment(r.id,true)} disabled={!online||busy} className="inline-flex items-center gap-1 rounded-lg bg-ok px-3 py-2 text-xs font-semibold text-white"><Check size={13}/>Verify</button><button onClick={()=>void verifyRepayment(r.id,false)} disabled={!online||busy} className="inline-flex items-center gap-1 rounded-lg border border-line px-3 py-2 text-xs font-semibold"><X size={13}/>Reject</button></div></div>)}</div>:<p className="mt-2 text-sm text-muted">No bank transfer or POS repayments are waiting for verification.</p>}</div>
       <div className="rounded-xl border border-line bg-surface p-4"><h2 className="font-semibold">Overdue credit invoices <span className="ml-1 rounded-full bg-badsoft px-2 py-0.5 text-xs text-bad">{overdue.length}</span></h2>{overdue.length?<div className="mt-2 max-h-72 overflow-auto divide-y divide-line">{overdue.map((o:any)=><div key={o.sale_id} className="flex justify-between gap-3 py-2 text-sm"><div><b>{o.receipt_no||o.sale_id}</b><p className="text-xs text-muted">Due {o.due_date}</p></div><b className="tnum">{fmt(o.outstanding)}</b></div>)}</div>:<p className="mt-2 text-sm text-muted">No overdue credit invoices for this branch.</p>}</div>
     </section>
+    {editingLimit&&selected&&<Modal title="Edit credit limit" onClose={()=>setEditingLimit(false)} footer={<><Button onClick={()=>setEditingLimit(false)}>Cancel</Button><Button variant="primary" loading={busy} onClick={()=>void saveLimit()}>Save</Button></>}>
+      <p className="mb-3 text-sm text-muted"><b className="text-fg">{selected.full_name}</b> currently owes {fmt(balance?.balance??selected.balance)}. The limit cannot be lower than that.</p>
+      <label className="block text-sm font-medium">Credit limit (₦)<Input inputMode="decimal" value={limitValue} onChange={e=>setLimitValue(e.target.value.replace(/[^\d.]/g,''))} autoFocus/></label>
+      <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={limitActive} onChange={e=>setLimitActive(e.target.checked)}/>Credit is switched on for this customer</label>
+      <label className="mt-3 block text-sm font-medium">Reason (optional)<Textarea value={limitNote} onChange={e=>setLimitNote(e.target.value)} placeholder="For example: approved by the manager"/></label>
+    </Modal>}
     <p className="flex items-start gap-2 text-xs text-muted"><AlertTriangle size={15} className="mt-0.5 shrink-0"/>Financial entries are written by controlled database functions. Posted ledger rows cannot be edited or deleted; corrections require a separately recorded reversal with a reason.</p>
   </div>;
 }
