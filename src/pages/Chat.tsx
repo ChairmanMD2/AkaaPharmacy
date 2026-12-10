@@ -6,7 +6,8 @@ import { useToast } from '../components/toast';
 import { useAuth } from '../lib/auth';
 import { useOnline } from '../lib/hooks';
 import { errMsg, supabase } from '../lib/supabase';
-import { ChatPanel, type RoomInfo } from '../chat/ChatPanel';
+import { Avatar, ChatPanel, type RoomInfo } from '../chat/ChatPanel';
+import { ROLE_LABEL } from '../lib/types';
 
 /** Staff chat: the team room, private messages between colleagues, and customer help threads. */
 export default function Chat() {
@@ -50,6 +51,7 @@ export default function Chat() {
   if (error) return <ErrorBox message={error} onRetry={load} />;
   const current = rooms.find((r) => r.id === active);
   const kindLabel = { team: 'Team', direct: 'Private', support: 'Customer' } as const;
+  const when = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short' }); };
 
   return (
     <>
@@ -64,9 +66,9 @@ export default function Chat() {
             {rooms.map((r) => (
               <li key={r.id}>
                 <button onClick={() => setActive(r.id)} className={`flex w-full items-start gap-2 border-b border-line px-3 py-2.5 text-left hover:bg-surface2 ${r.id === active ? 'bg-brandsoft' : ''}`}>
-                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface2 text-muted"><Users size={15} /></span>
-                  <span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className="truncate text-sm font-semibold">{r.title}</span>{r.unread > 0 && <Badge tone="brand">{r.unread}</Badge>}</span>
-                    <span className="block truncate text-xs text-muted">{kindLabel[r.kind]}{r.last_body ? ` · ${r.last_body}` : ''}</span></span>
+                  {r.kind === 'team' ? <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand text-brand-fg"><Users size={18} /></span> : <Avatar name={r.title} size={40} />}
+                  <span className="min-w-0 flex-1"><span className="flex items-center justify-between gap-2"><span className={`truncate text-sm ${r.unread > 0 ? 'font-extrabold' : 'font-semibold'}`}>{r.title}</span><span className="flex shrink-0 items-center gap-1.5"><span className="text-[10px] text-muted">{when(r.last_at)}</span>{r.unread > 0 && <Badge tone="brand">{r.unread}</Badge>}</span></span>
+                    <span className={`block truncate text-xs ${r.unread > 0 ? 'font-semibold text-fg' : 'text-muted'}`}>{r.last_body ?? kindLabel[r.kind]}</span></span>
                 </button>
               </li>
             ))}
@@ -74,10 +76,11 @@ export default function Chat() {
           </ul>
         </aside>
         <section className={`min-h-0 flex-col ${active ? 'flex' : 'hidden md:flex'}`}>
-          {current ? <>
-            <div className="flex items-center gap-2 border-b border-line px-3 py-2"><button className="rounded-md px-2 py-1 text-sm text-muted md:hidden" onClick={() => setActive(null)}>‹ Back</button><b className="truncate">{current.title}</b><span className="text-xs text-muted">{kindLabel[current.kind]}</span></div>
-            <div className="min-h-0 flex-1"><ChatPanel key={current.id} roomId={current.id} meId={profile!.id} names={names} onError={onError} /></div>
-          </> : <div className="grid flex-1 place-items-center text-sm text-muted">Choose a conversation</div>}
+          {current ? <div className="min-h-0 flex-1">
+            <ChatPanel key={current.id} roomId={current.id} meId={profile!.id} names={names} onError={onError} onBack={() => setActive(null)}
+              header={{ title: current.title, subtitle: current.kind === 'team' ? `Everyone on the team · ${people.length + 1} people` : current.kind === 'support' ? 'Customer · help chat' : (ROLE_LABEL[people.find((p) => p.full_name === current.title)?.role as keyof typeof ROLE_LABEL] ?? 'Private message') }}
+              fallbackName={current.kind === 'support' ? current.title : 'Colleague'} />
+          </div> : <div className="grid flex-1 place-items-center text-sm text-muted">Choose a conversation</div>}
         </section>
       </Card>
     </>

@@ -135,7 +135,7 @@ export default function Courier() {
       </header>
 
       <main className="flex-1 space-y-3 p-3 pb-24 sm:p-4 sm:pb-24">
-        {tab === 'chat' && <Card className="h-[calc(100vh-11rem)] min-h-[20rem] overflow-hidden">{teamRoom && profile ? <ChatPanel roomId={teamRoom} meId={profile.id} onError={(m) => toast(m, 'error')} /> : <p className="p-6 text-center text-sm text-muted">{!chatAllowed ? 'Chat has not been switched on for your account. Ask the administrator.' : chatError || (online ? 'Opening chat…' : 'Chat needs a connection.')}</p>}</Card>}
+        {tab === 'chat' && <Card className="h-[calc(100vh-11rem)] min-h-[20rem] overflow-hidden">{teamRoom && profile ? <ChatPanel roomId={teamRoom} meId={profile.id} header={{ title: 'Team chat', subtitle: 'Pharmacy staff and riders' }} onError={(m) => toast(m, 'error')} /> : <p className="p-6 text-center text-sm text-muted">{!chatAllowed ? 'Chat has not been switched on for your account. Ask the administrator.' : chatError || (online ? 'Opening chat…' : 'Chat needs a connection.')}</p>}</Card>}
         {tab === 'earnings' && <Card className="p-3">
           <div className="mb-2 flex items-center justify-between"><b className="text-sm">Delivery performance & earnings</b><Badge tone="ok">{deliveredCount} successful</Badge></div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
