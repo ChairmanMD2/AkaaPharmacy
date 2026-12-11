@@ -162,7 +162,7 @@ function Backup() {
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="p-4">
         <h2 className="mb-1 flex items-center gap-2 font-semibold"><Download size={16} />Download a full backup</h2>
-        <p className="mb-3 text-sm text-muted">Saves a copy of all your business records to this device: products and stock, sales, refunds, customers, credit, orders, deliveries, expenses, staff duties and the activity log.</p>
+        <p className="mb-3 text-sm text-muted">Saves a copy of all your business records to this device.</p>
         <p className={`mb-3 rounded-lg p-3 text-sm ${stale ? 'bg-warnsoft text-warn' : 'bg-oksoft text-ok'}`}>
           {lastAt ? <>Last backup downloaded {fmtDateTime(lastAt)}{days !== null && days >= 1 ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ''}.{stale ? ' Time to take a new one.' : ''}</> : last.loading ? 'Checking when you last took a backup…' : 'No backup has been downloaded yet.'}
         </p>
@@ -185,10 +185,9 @@ function Backup() {
       <Card className="p-4">
         <h2 className="mb-1 font-semibold">Good to know</h2>
         <ul className="list-disc space-y-2 pl-5 text-sm text-muted">
-          <li>Take a backup <b>at least once a week</b>, and before any big change such as loading your real stock list. Copy the file to a second place (another computer, a flash drive or a private cloud folder).</li>
-          <li>The file holds your business records. It does <b>not</b> hold sign-in passwords, photos or files people uploaded, or payment secret keys.</li>
-          <li>A backup file is for recovering your records or opening them in a spreadsheet tool. To rebuild a whole system, including who can sign in, the automatic daily backup described in <b>docs/BACKUP_AND_RESTORE.md</b> is also needed.</li>
-          <li>Downloading a backup is recorded in the activity log.</li>
+          <li>Take a backup <b>every week</b>, and before any big change.</li>
+          <li>Keep a copy of the file somewhere else too, such as another computer or a flash drive.</li>
+          <li>The file contains private business and customer records. Keep it safe, and set a password.</li>
         </ul>
       </Card>
     </div>
