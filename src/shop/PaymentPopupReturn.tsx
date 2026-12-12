@@ -5,7 +5,7 @@ import { CheckCircle2 } from 'lucide-react';
 export default function PaymentPopupReturn() {
   useEffect(() => { const t = window.setTimeout(() => { try { window.close(); } catch { /* ignore */ } }, 1800); return () => window.clearTimeout(t); }, []);
   return (
-    <div className="grid min-h-screen place-items-center bg-[#f4f8f7] p-6 text-center">
+    <div className="grid min-h-dvh place-items-center bg-[#f4f8f7] p-6 text-center">
       <div className="max-w-xs">
         <CheckCircle2 className="mx-auto mb-3 text-emerald-700" size={40} />
         <h1 className="text-lg font-bold text-slate-900">Thank you</h1>

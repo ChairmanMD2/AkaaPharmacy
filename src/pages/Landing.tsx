@@ -34,7 +34,7 @@ export default function Landing() {
 
   const name = site?.business.name || 'AKAA PHARMACY';
   const phones = site?.business.phone ? [{ label: site.business.phone, href: 'tel:' + site.business.phone.replace(/[^\d+]/g, '') }] : PHARMACY.phones;
-  const address = site?.business.address || PHARMACY.addresses[0];
+  const address = site?.business.address || PHARMACY.address;
   const ads = site?.ads ?? [];
   const featured = site?.featured ?? [];
   const emails = PHARMACY.email;
@@ -55,7 +55,7 @@ export default function Landing() {
   const nav = [['#about', 'About'], ['#how', 'How it works'], ['#products', 'Products'], ['#faq', 'Questions'], ['#contact', 'Contact']] as const;
 
   return (
-    <div className="min-h-screen bg-white text-slate-800">
+    <div className="min-h-dvh bg-white text-slate-800">
       <div className="hidden bg-[#0b6548] text-xs text-emerald-50 sm:block">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-1.5">
           <span className="flex items-center gap-1.5"><MapPin size={13} />{address}</span>
@@ -98,11 +98,11 @@ export default function Landing() {
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-emerald-700">About us</p>
               <h2 className="mt-1 text-2xl font-black text-slate-900 sm:text-3xl">A neighbourhood pharmacy, now a tap away</h2>
-              <p className="mt-3 leading-7 text-slate-600">{name} serves Calabar from {PHARMACY.addresses.length > 1 ? 'two locations' : 'our store'}. You can still walk in, and you can now also order from home, pay securely and follow your delivery on your phone.</p>
+              <p className="mt-3 leading-7 text-slate-600">{name} serves Calabar from one store. You can still walk in, and you can now also order from home, pay securely and follow your delivery on your phone.</p>
               <p className="mt-3 leading-7 text-slate-600">Our team keeps careful stock records, and prescription medicines are only released after a pharmacist has approved them.</p>
             </div>
             <ul className="grid gap-3 sm:grid-cols-2">
-              {PHARMACY.addresses.map((a, i) => <li key={a} className="rounded-2xl border border-slate-100 bg-slate-50 p-4 text-sm"><span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Branch {i + 1}</span><p className="mt-1 flex gap-2 leading-6 text-slate-700"><MapPin size={16} className="mt-1 shrink-0 text-emerald-700" />{a}</p></li>)}
+              <li className="rounded-2xl border border-slate-100 bg-slate-50 p-4 text-sm"><span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Our store</span><p className="mt-1 flex gap-2 leading-6 text-slate-700"><MapPin size={16} className="mt-1 shrink-0 text-emerald-700" />{PHARMACY.address}</p></li>
             </ul>
           </div>
         </section>
@@ -175,7 +175,7 @@ export default function Landing() {
             <div>
               <p className="text-[11px] font-extrabold uppercase tracking-[.18em] text-emerald-700">Contact</p>
               <h2 className="mt-1 text-2xl font-black text-slate-900 sm:text-3xl">Visit or call us</h2>
-              <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-600">{PHARMACY.addresses.map((a) => <li key={a} className="flex items-start gap-2"><MapPin size={17} className="mt-1 shrink-0 text-emerald-700" />{a}</li>)}</ul>
+              <ul className="mt-3 space-y-2 text-sm leading-6 text-slate-600"><li className="flex items-start gap-2"><MapPin size={17} className="mt-1 shrink-0 text-emerald-700" />{PHARMACY.address}</li></ul>
               <div className="mt-4 flex flex-wrap gap-2">{phones.map((p) => <a key={p.href} href={p.href} className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-900"><Phone size={16} />{p.label}</a>)}
                 <a href={'mailto:' + emails} className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-900"><Mail size={16} />Email us</a></div>
             </div>

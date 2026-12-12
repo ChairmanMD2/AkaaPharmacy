@@ -32,7 +32,7 @@ export function CustomerLogin() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top_left,_#e8f5ed,_#f7faf8_55%,_#fff4f2)] p-4">
+    <div className="flex min-h-dvh items-center justify-center bg-[radial-gradient(circle_at_top_left,_#e8f5ed,_#f7faf8_55%,_#fff4f2)] p-4">
       <div className="w-full max-w-md overflow-hidden rounded-[28px] border border-emerald-100 bg-white shadow-[0_24px_70px_rgba(16,70,45,.12)]">
         <div className="border-b border-slate-100 bg-gradient-to-r from-emerald-50 via-white to-red-50 p-6 sm:p-7">
           <AkaaBrand size={54} />

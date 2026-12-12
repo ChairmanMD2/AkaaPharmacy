@@ -89,6 +89,7 @@ Deno.serve(async (req) => {
         await admin.auth.admin.deleteUser(created.user.id); // roll back so no half-created account is left
         return json(500, { error: 'Could not set up the account. Please try again.' });
       }
+      await admin.from('audit_log').insert({ actor: me.id, action: 'create_user', table_name: 'profiles', record_id: created.user.id, new_data: { email, role } }).then(() => null, () => null);
       return json(200, { id: created.user.id, email, temp_password: password });
     }
 
@@ -103,6 +104,8 @@ Deno.serve(async (req) => {
         user_metadata: { ...(target.user.user_metadata ?? {}), must_change_password: true },
       });
       if (uErr) return json(400, { error: 'Could not reset the password.' });
+      if (user_id !== me.id) await admin.rpc('revoke_user_sessions', { p_user: user_id });   // anyone already signed in with the old password is signed out
+      await admin.from('audit_log').insert({ actor: me.id, action: 'reset_password', table_name: 'auth', record_id: user_id, new_data: { email: target.user.email } }).then(() => null, () => null);
       return json(200, { id: user_id, email: target.user.email, temp_password: password });
     }
 

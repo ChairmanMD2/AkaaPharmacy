@@ -21,6 +21,7 @@ import { useOnline } from '../lib/hooks';
 import { cx, Badge, Button, Drawer, Modal } from './ui';
 import { fmtDateTime, money } from '../lib/format';
 import { useToast } from './toast';
+import { IosInstallHint } from './IosInstallHint';
 
 interface NavDef { to: string; label: string; icon: any; feature: Feature; group: string }
 // Ordered by how a pharmacy day actually runs: serve customers, handle stock, handle money, then oversight and set-up.
@@ -271,6 +272,7 @@ export default function Layout() {
 
   return (
     <div className="flex h-full">
+      <IosInstallHint appName="AKAA PHARMACY" />
       <aside className="hidden w-60 shrink-0 border-r border-line bg-surface lg:block no-print">{sidebar}</aside>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden no-print">

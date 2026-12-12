@@ -23,6 +23,7 @@ import { NotificationBell } from '../components/NotificationBell';
 import { useNotifications } from '../lib/notifications';
 import { openPayWindow, payOrderInApp } from '../shop/paystackFlow';
 import type { Order, PayMethod, ShopTab } from '../shop/types';
+import { IosInstallHint } from '../components/IosInstallHint';
 
 const STAFF_SHOP_ROLES = ['admin', 'pharmacist', 'cashier', 'inventory_officer', 'courier', 'rider'];
 const tabFromHash = (): ShopTab => {
@@ -215,12 +216,12 @@ export default function CustomerShop() {
   const discardDraft = (id: string) => { void db.customer_orders.delete(id).then(() => data.refreshDrafts()); };
   const signOutCustomer = async () => { await signOut(); };
 
-  if (loading) return <div className="grid min-h-screen place-items-center bg-[#f4f8f7] text-emerald-800">Loading your pharmacy…</div>;
+  if (loading) return <div className="grid min-h-dvh place-items-center bg-[#f4f8f7] text-emerald-800">Loading your pharmacy…</div>;
   if (!session) return <CustomerLogin />;
-  if (!profile) return <div className="grid min-h-screen place-items-center">Loading your account…</div>;
+  if (!profile) return <div className="grid min-h-dvh place-items-center">Loading your account…</div>;
   if (!profile.is_active || (profile.role !== 'customer' && !staff)) {
     return (
-      <div className="grid min-h-screen place-items-center bg-[#f4f8f7] p-5"><div className="max-w-sm rounded-2xl bg-white p-6 text-center shadow">
+      <div className="grid min-h-dvh place-items-center bg-[#f4f8f7] p-5"><div className="max-w-sm rounded-2xl bg-white p-6 text-center shadow">
         <ShieldCheck className="mx-auto mb-3 text-emerald-700" size={34} /><h1 className="text-xl font-bold">Account unavailable</h1>
         <p className="my-2 text-sm text-slate-500">This account is switched off or cannot use the shop. Please contact the pharmacy.</p>
         <button onClick={signOutCustomer} className="mt-2 rounded-lg bg-emerald-700 px-5 py-2 text-white">Sign out</button>
@@ -232,8 +233,9 @@ export default function CustomerShop() {
   const activeOrders = data.orders.filter((o) => !['delivered', 'cancelled', 'returned'].includes(o.status)).length;
 
   return (
-    <div className="min-h-screen bg-[#f6f9f7] pb-28 text-slate-800 sm:pb-10">
+    <div className="min-h-dvh bg-[#f6f9f7] pb-28 text-slate-800 sm:pb-10">
       <ShopManifest />
+      <IosInstallHint appName="AKAA PHARMACY" />
       <header className="sticky top-0 z-30 border-b border-emerald-100 bg-white/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-3 py-2.5 sm:px-5">
           <button onClick={() => go('shop')} aria-label="AKAA PHARMACY home"><AkaaBrand compact size={40} /></button>
@@ -253,7 +255,7 @@ export default function CustomerShop() {
           onSetQty={cart.setQty} onAdd={(id) => cart.add(id)} onToggleSaved={(id) => void data.toggleSaved(id)} onRefresh={() => void data.loadCatalog()} notify={notify} />}
         {tab === 'cart' && <Checkout cart={cart} config={data.config} online={online} busy={busy} addresses={data.addresses} defaultPhone={profile.phone || ''} paystackEnabled={!!data.paymentInfo?.paystack_enabled} onBack={back} onSubmit={(v) => void submitOrder(v)} notify={notify} />}
         {tab === 'orders' && <Orders orders={data.orders} loaded={data.ordersLoaded} drafts={data.drafts} online={online} busy={busy || data.syncing} staff={staff} cachedAt={data.ordersCachedAt}
-          info={data.paymentInfo} queuedPaymentIds={data.queuedPaymentIds} pharmacyAddress={PHARMACY.addresses[0]}
+          info={data.paymentInfo} queuedPaymentIds={data.queuedPaymentIds} pharmacyAddress={PHARMACY.address}
           onRefresh={() => { void data.refreshOrders(); void data.refreshDrafts(); }} onRetryDraft={retryDraft} onDiscardDraft={discardDraft}
           onPay={(o, m, r) => void payOrder(o, m, r)} onCancel={(o) => void cancelOrder(o)} onReorder={reorder} onRate={(o, r, c) => void rate(o, r, c)} onEditItems={editItems} onCopy={(v, l) => void copy(v, l)} onShop={() => go('shop')} />}
         {tab === 'help' && <Help meId={profile.id} online={online} notify={notify} />}

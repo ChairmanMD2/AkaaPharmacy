@@ -86,6 +86,19 @@ body {
   font-size: 14px;
   letter-spacing: -0.005em;
 }
+
+/* iPhone / iPad: no auto text-resize, no zoom-on-focus in fields, notch-safe sides, no double-tap delay, no rubber-band flash */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button, a, summary, label, select, input, textarea, [role="button"] { touch-action: manipulation; }
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]), select, textarea { font-size: 16px; }
+}
 h1, h2, h3 { letter-spacing: -0.02em; }
 * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }

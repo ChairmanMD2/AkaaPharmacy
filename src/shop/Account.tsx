@@ -68,7 +68,7 @@ export function Account(p: Props) {
           {PHARMACY.phones.map((x) => <a key={x.href} href={x.href} className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm font-bold text-emerald-900"><Phone size={17} />{x.label}</a>)}
           <a href={`mailto:${PHARMACY.email}`} className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm font-bold text-red-800 sm:col-span-2"><Mail size={17} />{PHARMACY.email}</a>
         </div>
-        {PHARMACY.addresses.map((a) => <p key={a} className="mt-2 text-xs leading-5 text-slate-500">{a}</p>)}
+        <p className="mt-2 text-xs leading-5 text-slate-500">{PHARMACY.address}</p>
       </Card>
 
       {p.onInstall && <button onClick={p.onInstall} className="w-full rounded-xl border border-emerald-200 bg-white py-3 font-bold text-emerald-800">Install the app on this phone</button>}

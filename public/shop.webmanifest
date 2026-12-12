@@ -21,6 +21,28 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
+  ],
+  "lang": "en",
+  "categories": [
+    "medical",
+    "health",
+    "shopping"
+  ],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
   ]
 }

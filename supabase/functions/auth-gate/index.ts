@@ -12,6 +12,9 @@ const cors = {
 const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...extra } });
 
+// Where a password-reset link may send people. Add the new web address here when the domain changes.
+const ALLOWED_ORIGINS = ['https://akaa-pharmacy.vercel.app', 'https://akaapharmacy.com', 'https://www.akaapharmacy.com', 'https://localhost', 'http://localhost:5173', 'http://localhost:4173'];
+
 const LOGIN_WINDOW_MS = 15 * 60_000, LOGIN_MAX_EMAIL = 5, LOGIN_MAX_IP = 30;
 const RESET_WINDOW_MS = 60 * 60_000, RESET_MAX_EMAIL = 3, RESET_MAX_IP = 20;
 
@@ -65,7 +68,7 @@ Deno.serve(async (req) => {
       }
       await admin.from('auth_attempts').insert({ kind: 'reset', email, ip, ok: true });
       const origin = req.headers.get('origin') ?? '';
-      const redirectTo = /^https:\/\/[a-z0-9.-]+$/i.test(origin) || /^http:\/\/localhost(:\d+)?$/.test(origin) ? origin : undefined;
+      const redirectTo = ALLOWED_ORIGINS.includes(origin) ? origin : undefined;   // never an address the caller made up
       await anon.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo } : undefined).catch(() => null);
       return json(200, { ok: true });       // same answer whether or not the account exists
     }

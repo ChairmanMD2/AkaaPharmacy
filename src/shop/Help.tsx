@@ -24,7 +24,7 @@ export function Help({ meId, online, notify }: { meId: string; online: boolean; 
     <section className="mx-auto max-w-2xl">
       <Header eyebrow="AKAA PHARMACY" title="Chat with us" text="Ask about an order, a medicine or your delivery. A member of staff will reply here." />
       {room ? (
-        <div className="h-[calc(100vh-17rem)] min-h-[22rem] overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm"><ChatPanel roomId={room} meId={meId} tone="shop" header={{ title: 'AKAA PHARMACY', subtitle: 'Our team replies here' }} fallbackName="AKAA PHARMACY" onError={onError} /></div>
+        <div className="h-[calc(100dvh-17rem)] min-h-[22rem] overflow-hidden rounded-2xl border border-slate-100 bg-white shadow-sm"><ChatPanel roomId={room} meId={meId} tone="shop" header={{ title: 'AKAA PHARMACY', subtitle: 'Our team replies here' }} fallbackName="AKAA PHARMACY" onError={onError} /></div>
       ) : (
         <Empty icon={<MessageCircle size={30} />} title={online ? (unavailable ? 'Chat is not available yet' : 'Opening chat…') : 'Chat needs an internet connection'}
           text="You can always call us."

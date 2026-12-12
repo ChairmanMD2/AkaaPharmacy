@@ -20,7 +20,7 @@ export async function putCache(key: string, data: unknown): Promise<void> {
   try { await db.cache.put({ key: k(key), data, at: new Date().toISOString() }); } catch { /* storage full or blocked: ignore */ }
 }
 
-/** Remove every cached page result (used on sign-out). */
+/** Remove every cached page result and the saved stock-in-hand figures (used on sign-out). Unsent sales stay: they must not be lost. */
 export async function clearCache(): Promise<void> {
-  try { await db.cache.clear(); } catch { /* ignore */ }
+  try { await Promise.all([db.cache.clear(), db.custody.clear()]); } catch { /* ignore */ }
 }

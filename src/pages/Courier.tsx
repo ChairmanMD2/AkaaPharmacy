@@ -19,6 +19,7 @@ import { fmtDateTime, money } from '../lib/format';
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Spinner, Textarea } from '../components/ui';
 import { SignaturePad, type SignaturePadHandle } from '../components/SignaturePad';
 import { useToast } from '../components/toast';
+import { IosInstallHint } from '../components/IosInstallHint';
 
 const COLS = 'id,order_id,status,recipient_name,recipient_phone,address,notes,items_summary,cod_amount,assigned_at,delivered_at,failure_reason,provider,courier_name';
 const ACTIVE = ['assigned', 'picked_up', 'in_transit'];
@@ -61,10 +62,12 @@ export default function Courier() {
     const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     const old = link?.getAttribute('href') ?? null;
     link?.setAttribute('href', '/courier.webmanifest');
+    const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+    const prevApple = appleTitle?.content ?? null; appleTitle?.setAttribute('content', 'AKAA Courier');
     const prevTitle = document.title; document.title = 'AKAA PHARMACY Courier';
     const h = (e: Event) => { e.preventDefault(); setInstallEvt(e); };
     window.addEventListener('beforeinstallprompt', h);
-    return () => { window.removeEventListener('beforeinstallprompt', h); if (old) link?.setAttribute('href', old); document.title = prevTitle; };
+    return () => { window.removeEventListener('beforeinstallprompt', h); if (old) link?.setAttribute('href', old); if (prevApple !== null) appleTitle?.setAttribute('content', prevApple); document.title = prevTitle; };
   }, []);
 
   const jobs = useAsync(async () => {
@@ -125,6 +128,7 @@ export default function Courier() {
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col bg-bg">
+      <IosInstallHint appName="AKAA Courier" />
       <header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-brand px-4 pb-3 pt-[calc(env(safe-area-inset-top)+0.75rem)] text-white shadow">
         <div><p className="text-base font-semibold leading-tight">AKAA PHARMACY Courier</p><p className="text-xs text-white/80">{profile?.full_name}</p></div>
         <div className="flex items-center gap-2">
@@ -136,7 +140,7 @@ export default function Courier() {
       </header>
 
       <main className="flex-1 space-y-3 p-3 pb-24 sm:p-4 sm:pb-24">
-        {tab === 'chat' && <Card className="h-[calc(100vh-11rem)] min-h-[20rem] overflow-hidden">{teamRoom && profile ? <ChatPanel roomId={teamRoom} meId={profile.id} header={{ title: 'Team chat', subtitle: 'Pharmacy staff and riders' }} onError={(m) => toast(m, 'error')} /> : <p className="p-6 text-center text-sm text-muted">{!chatAllowed ? 'Chat has not been switched on for your account. Ask the administrator.' : chatError || (online ? 'Opening chat…' : 'Chat needs a connection.')}</p>}</Card>}
+        {tab === 'chat' && <Card className="h-[calc(100dvh-11rem)] min-h-[20rem] overflow-hidden">{teamRoom && profile ? <ChatPanel roomId={teamRoom} meId={profile.id} header={{ title: 'Team chat', subtitle: 'Pharmacy staff and riders' }} onError={(m) => toast(m, 'error')} /> : <p className="p-6 text-center text-sm text-muted">{!chatAllowed ? 'Chat has not been switched on for your account. Ask the administrator.' : chatError || (online ? 'Opening chat…' : 'Chat needs a connection.')}</p>}</Card>}
         {tab === 'earnings' && <Card className="p-3">
           <div className="mb-2 flex items-center justify-between"><b className="text-sm">Delivery performance & earnings</b><Badge tone="ok">{deliveredCount} successful</Badge></div>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

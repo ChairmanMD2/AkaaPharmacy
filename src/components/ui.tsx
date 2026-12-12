@@ -169,7 +169,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center no-print" role="dialog" aria-modal="true" aria-label={title}>
       <div className="anim-fade absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className={cx('anim-up relative flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-line bg-surface shadow-card sm:rounded-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+      <div className={cx('anim-up relative flex max-h-[92dvh] w-full flex-col rounded-t-2xl border border-line bg-surface shadow-card sm:rounded-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="font-semibold">{title}</h2>
           <button aria-label="Close" onClick={onClose} className="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg"><X size={18} /></button>

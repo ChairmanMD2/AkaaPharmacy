@@ -56,7 +56,7 @@ export default function Chat() {
   return (
     <>
       <PageHeader title="Chat" subtitle="Talk to colleagues and answer customers" />
-      <Card className="grid h-[calc(100vh-11rem)] min-h-[26rem] grid-cols-1 overflow-hidden md:grid-cols-[18rem_1fr]">
+      <Card className="grid h-[calc(100dvh-11rem)] min-h-[26rem] grid-cols-1 overflow-hidden md:grid-cols-[18rem_1fr]">
         <aside className={`min-h-0 flex-col border-b border-line md:flex md:border-b-0 md:border-r ${active ? 'hidden md:flex' : 'flex'}`}>
           <div className="border-b border-line p-2">
             <label className="flex items-center gap-2 text-xs font-semibold text-muted"><MessageSquarePlus size={14} />New private message</label>
